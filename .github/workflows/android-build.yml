@@ -53,6 +53,27 @@ jobs:
           test -d "$SDK_ROOT/platforms/android-37"
           test -d "$SDK_ROOT/build-tools/36.0.0"
 
+      - name: Restore stable alpha signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/lattice-alpha.jks
+          key: lattice-firewall-alpha-signing-v1
+
+      - name: Create alpha signing key if missing
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.android"
+          if [ ! -f "$HOME/.android/lattice-alpha.jks" ]; then
+            keytool -genkeypair -noprompt -v \
+              -keystore "$HOME/.android/lattice-alpha.jks" \
+              -storepass "lattice-alpha-test-only" \
+              -keypass "lattice-alpha-test-only" \
+              -alias lattice-alpha \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Lattice Firewall Alpha, OU=CI, O=NeoZIL, L=Bhubaneswar, ST=Odisha, C=IN"
+          fi
+
       - name: Build APKs
         shell: bash
         run: |
@@ -60,12 +81,38 @@ jobs:
           chmod +x ./gradlew
           ./gradlew --no-daemon --stacktrace :app:assembleDebug :app:assembleRelease
 
-      - name: Verify both APK outputs
+      - name: Sign both APKs with the stable alpha key
         shell: bash
         run: |
           set -euo pipefail
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          KEYSTORE="$HOME/.android/lattice-alpha.jks"
+          PASS="lattice-alpha-test-only"
+
+          for VARIANT in debug release; do
+            INPUT="app/build/outputs/apk/$VARIANT/app-$VARIANT.apk"
+            OUTPUT="$RUNNER_TEMP/app-$VARIANT-signed.apk"
+            test -s "$INPUT"
+            "$APKSIGNER" sign \
+              --ks "$KEYSTORE" \
+              --ks-key-alias lattice-alpha \
+              --ks-pass "pass:$PASS" \
+              --key-pass "pass:$PASS" \
+              --out "$OUTPUT" \
+              "$INPUT"
+            cp "$OUTPUT" "$INPUT"
+            "$APKSIGNER" verify --verbose "$INPUT"
+          done
+
+      - name: Verify signed APK outputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           test -s app/build/outputs/apk/debug/app-debug.apk
           test -s app/build/outputs/apk/release/app-release.apk
+          "$APKSIGNER" verify app/build/outputs/apk/debug/app-debug.apk
+          "$APKSIGNER" verify app/build/outputs/apk/release/app-release.apk
           ls -lh app/build/outputs/apk/debug/app-debug.apk
           ls -lh app/build/outputs/apk/release/app-release.apk
 
