@@ -1,1 +1,2 @@
 One-time alpha04 validation build: actual Android interfaces, durable global block state, adaptive launcher art, monochrome QS tile, and UI performance fixes.
+Retry after fixing Compose delegated ImageBitmap smart cast; include ScaleDrawable level 10000.
