@@ -398,7 +398,8 @@ private fun AppRow(app: AppDescriptor, wifiAllowed: Boolean, mobileAllowed: Bool
         verticalAlignment = Alignment.CenterVertically
     ) {
         Surface(shape = RoundedCornerShape(13.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.size(42.dp)) {
-            if (bitmap != null) Image(bitmap, contentDescription = null, modifier = Modifier.padding(6.dp))
+            val appIcon = bitmap
+            if (appIcon != null) Image(appIcon, contentDescription = null, modifier = Modifier.padding(6.dp))
             else Box(contentAlignment = Alignment.Center) { Text(app.label.take(1).uppercase(), style = MaterialTheme.typography.titleMedium) }
         }
         Spacer(Modifier.width(11.dp))
