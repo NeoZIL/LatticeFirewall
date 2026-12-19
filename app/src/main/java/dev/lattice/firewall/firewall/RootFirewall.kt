@@ -69,6 +69,8 @@ object RootFirewall {
         """
         #!/system/bin/sh
         set +e
+        CHAIN="LATTICE_OUT"
+        STAGE="LATTICE_STAGE"
 
         remove_chain() {
           T="${'$'}1"
@@ -127,6 +129,8 @@ object RootFirewall {
         return """
             #!/system/bin/sh
             set -eu
+            CHAIN="LATTICE_OUT"
+            STAGE="LATTICE_STAGE"
 
             IPT="$(command -v iptables 2>/dev/null || true)"
             IP6T="$(command -v ip6tables 2>/dev/null || true)"
