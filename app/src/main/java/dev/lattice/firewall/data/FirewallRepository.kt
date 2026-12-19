@@ -3,7 +3,7 @@ import android.content.Context
 class FirewallRepository(context: Context) {
  private val preferences = context.applicationContext.getSharedPreferences("lattice-firewall", Context.MODE_PRIVATE)
  fun load(): FirewallState = StateJson.decode(preferences.getString(KEY_STATE, null))
- fun save(state: FirewallState) { preferences.edit().putString(KEY_STATE, StateJson.encode(state)).apply() }
+ fun save(state: FirewallState): Boolean = preferences.edit().putString(KEY_STATE, StateJson.encode(state)).commit()
  fun addStateListener(listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener) {
   preferences.registerOnSharedPreferenceChangeListener(listener)
  }
