@@ -4,7 +4,7 @@
 
 Lattice Firewall is an early-alpha Android project built with Kotlin, Jetpack Compose, and Material 3 Expressive. It targets rooted Android devices using KernelSU / KernelSU Next through the standard `su` interface.
 
-> **Status: debug APK compiled successfully by GitHub Actions on 19 December 2026; not yet tested on a physical device.** The build artifact is available from [the successful Actions run](https://github.com/NeoZIL/LatticeFirewall/actions/runs/50517891300). This is a debug build, not a release-signed APK. Do not rely on it as your only network protection, and do not enable global blocking on a daily-use device until recovery and disable behavior have been tested.
+> **Status: alpha.** GitHub Actions now builds both a debug APK and an installable, non-debuggable release variant. The release variant is signed with the Android debug certificate for personal testing; it is not Play Store/production-signed. Physical testing on POCO F6 / HyperOS / KernelSU is still required. Do not rely on it as your only network protection.
 
 ## Finalized scope
 
@@ -29,23 +29,23 @@ The project uses Gradle Kotlin DSL and a version catalog. Its configured toolcha
 - Kotlin 2.5.0
 - Jetpack Compose 1.13.1 and Material 3 1.5.0
 
-Install the matching Android SDK and JDK 17, configure `ANDROID_HOME`, then run the bundled Gradle wrapper:
+Install the matching Android SDK and JDK 17, configure `ANDROID_HOME`, then run the bundled Gradle wrapper. The CI workflow also builds both variants:
 
 ```bash
 # Linux / macOS
-./gradlew :app:assembleDebug
+./gradlew :app:assembleDebug :app:assembleRelease
 
 # Windows
-gradlew.bat :app:assembleDebug
+gradlew.bat :app:assembleDebug :app:assembleRelease
 ```
 
-The expected output, if compilation succeeds, is:
+The expected outputs, if compilation succeeds, are:
 
 ```text
-app/build/outputs/apk/debug/app-debug.apk
+app/build/outputs/apk/release/app-release.apk (release variant)\napp/build/outputs/apk/debug/app-debug.apk (debug variant)
 ```
 
-The repository includes the Gradle wrapper launcher and JAR; the wrapper downloads the configured Gradle 9.8.1 distribution.
+The repository includes the Gradle wrapper launcher and JAR; the wrapper downloads the configured Gradle 9.8.1 distribution. The release variant uses the debug signing certificate until a private release keystore is configured. Its signature is not suitable for Play distribution or for upgrades signed with a different key.
 
 ## Firewall implementation
 
