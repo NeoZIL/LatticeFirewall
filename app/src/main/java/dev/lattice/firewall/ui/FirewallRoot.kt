@@ -535,9 +535,16 @@ private fun RecommendedPage(
                         Text(rec.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         Text(rec.reason, style = MaterialTheme.typography.bodySmall)
                         Text("Blocked packets observed: " + (counters[app.uid] ?: 0L), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (app.controlWarning != null) {
+                            Text(app.controlWarning, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                        }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            TextButton(onClick = { onAllowWifi(rec.packageName) }) { Icon(Icons.Rounded.Wifi, contentDescription = null); Text("Allow Wi-Fi") }
-                            TextButton(onClick = { onAllowMobile(rec.packageName) }) { Icon(Icons.Rounded.SignalCellularAlt, contentDescription = null); Text("Allow mobile") }
+                            TextButton(onClick = { onAllowWifi(rec.packageName) }, enabled = app.controlWarning == null) {
+                                Icon(Icons.Rounded.Wifi, contentDescription = null); Text("Allow Wi-Fi")
+                            }
+                            TextButton(onClick = { onAllowMobile(rec.packageName) }, enabled = app.controlWarning == null) {
+                                Icon(Icons.Rounded.SignalCellularAlt, contentDescription = null); Text("Allow mobile")
+                            }
                         }
                     }
                 }
