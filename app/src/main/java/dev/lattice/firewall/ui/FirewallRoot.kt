@@ -34,6 +34,8 @@ import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import android.content.SharedPreferences
+import android.content.ComponentName
+import android.service.quicksettings.TileService
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import dev.lattice.firewall.data.*
 import dev.lattice.firewall.firewall.RootFirewall
+import dev.lattice.firewall.tile.FirewallTileService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -112,6 +115,12 @@ fun FirewallRoot() {
                     val saved = withContext(Dispatchers.IO) { repository.save(next) }
                     if (saved) {
                         if (version == mutationVersion) state = next
+                        runCatching {
+                            TileService.requestListeningState(
+                                context,
+                                ComponentName(context, FirewallTileService::class.java)
+                            )
+                        }
                     } else if (version == mutationVersion) {
                         val restoration = if (rulesChanged) {
                             withContext(Dispatchers.IO) {
