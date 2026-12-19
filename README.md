@@ -4,7 +4,7 @@
 
 Lattice Firewall is an early-alpha Android project built with Kotlin, Jetpack Compose, and Material 3 Expressive. It targets rooted Android devices using KernelSU / KernelSU Next through the standard `su` interface.
 
-> **Status: alpha.** GitHub Actions now builds both a debug APK and an installable, non-debuggable release variant. The release variant is signed with the Android debug certificate for personal testing; it is not Play Store/production-signed. Physical testing on POCO F6 / HyperOS / KernelSU is still required. Do not rely on it as your only network protection.
+> **Status: alpha03.** GitHub Actions builds and signs both debug and non-debuggable release APKs. A cache-managed alpha test key is used for builds on the persistent CI build branch; keep that cache/branch for update-signature continuity. This is not a Play Store or production signing key. The firewall changes still require live testing on POCO F6 / HyperOS / KernelSU. Do not rely on it as your only network protection.
 
 ## Finalized scope
 
@@ -46,7 +46,7 @@ app/build/outputs/apk/release/app-release.apk  # release variant
 app/build/outputs/apk/debug/app-debug.apk    # debug variant
 ```
 
-The repository includes the Gradle wrapper launcher and JAR; the wrapper downloads the configured Gradle 9.8.1 distribution. The release variant uses the debug signing certificate until a private release keystore is configured. Its signature is not suitable for Play distribution or for upgrades signed with a different key.
+The repository includes the Gradle wrapper launcher and JAR; the wrapper downloads the configured Gradle 9.8.1 distribution. The release variant is signed by the cache-managed Lattice alpha test key through `apksigner`. It is not a production/Play signing key. Preserve the CI signing-key cache on the persistent build branch; losing it means future APKs will have a different signing identity and may require uninstalling the previous build.
 
 ## Firewall implementation
 
@@ -68,7 +68,7 @@ The bundled list includes common Android/Google components. It can be updated fr
 ## Known limitations and safety notes
 
 1. Do not run Lattice alongside AFWall+ or another firewall manager that also modifies the `OUTPUT` chains.
-2. The current backend uses `iptables` and `ip6tables`; it does not have an independent native `nft` backend.
+2. The current backend uses `iptables` and `ip6tables`; it does not have an independent native `nft` backend. Individual blocks use exact UID rules. Global Wi-Fi/mobile blocks use one owner-UID range DROP rule per matching egress interface, preceded by explicit UID `RETURN` exceptions. This avoids generating one DROP rule for every installed app. The range targets app UIDs from 10000 upward; core Android UIDs below 10000 remain outside the global app block.
 3. Both IPv4 and IPv6 command tools and compatible owner/interface matches are required. Missing IPv6 support is treated as incomplete filtering.
 4. Netfilter rules see UIDs, not package names. Packages sharing a UID cannot be controlled independently; an exception affects the whole shared-UID group.
 5. Android core processes with UIDs below 10000 are not covered by the app-UID rules.
