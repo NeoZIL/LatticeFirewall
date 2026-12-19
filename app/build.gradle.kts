@@ -22,6 +22,17 @@ android {
         buildConfigField("String", "RECOMMENDATIONS_URL", "\"${recommendationsUrl}\"")
     }
 
+    buildTypes {
+        getByName("release") {
+            // Installable non-debuggable variant for personal testing.
+            // It uses the Android debug certificate until a private release
+            // keystore is configured through protected CI secrets.
+            isDebuggable = false
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
