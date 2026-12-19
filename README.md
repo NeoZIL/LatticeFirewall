@@ -4,74 +4,88 @@
 
 Lattice Firewall is an early-alpha Android project built with Kotlin, Jetpack Compose, and Material 3 Expressive. It targets rooted Android devices using KernelSU / KernelSU Next through the standard `su` interface.
 
-> **Status: unbuilt, untested alpha source.** This repository has not yet passed an Android compilation or real-device testing. Do not rely on it as your only network protection, and do not enable global blocking until you have tested recovery and disabling the firewall on your own device.
+> **Status: source alpha; not yet compiled or device-tested.** No installable APK has been verified. Do not rely on it as your only network protection, and do not enable global blocking on a daily-use device until recovery and disable behavior have been tested.
 
-## Scope
+## Finalized scope
 
 - Root-only network filtering; no VPN-based filtering.
 - Independent per-app Wi-Fi and mobile-data controls.
 - Global Wi-Fi and mobile-data block controls in Settings, with per-app exceptions.
-- Custom profiles, managed in Settings.
-- Optional visibility of system apps.
-- Recommended-app warnings and an optional online-updatable catalogue with offline fallback.
-- Blocked-packet counters for troubleshooting (they show blocked attempts, not proven app dependencies).
-- One master Quick Settings tile.
-- Material 3 Expressive styling, dynamic colour, and expressive motion throughout.
+- Custom profiles created, named, saved, and switched in Settings.
+- Optional visibility and control of system apps.
+- A curated recommended-app catalogue with offline fallback and optional online updates.
+- Blocked-attempt counters to help identify UIDs that generated traffic blocked by Lattice.
+- One master Quick Settings tile for firewall on/off.
+- Material 3 Expressive styling, dynamic colour, and expressive motion.
 
 ## Build
 
-The project uses Gradle Kotlin DSL and a version catalog. Open the root folder in Android Studio and sync it. A local Gradle installation can build the debug variant with:
+The project uses Gradle Kotlin DSL and a version catalog. Its configured toolchain is:
+
+- JDK 17
+- Android Gradle Plugin 9.6.0
+- Gradle 9.9.3
+- Android SDK platform 37 / Build Tools 37.0.0
+- Kotlin 2.5.0
+- Jetpack Compose 1.13.1 and Material 3 1.5.0
+
+Install the matching Android SDK and Gradle 9.9.3, configure `ANDROID_HOME`, then run:
 
 ```bash
 gradle :app:assembleDebug
 ```
 
-The output, if the build succeeds, is:
+The expected output, if compilation succeeds, is:
 
 ```text
 app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The Android SDK / Gradle toolchain used by CI must match the compile SDK and plugin versions configured in `app/build.gradle.kts` and `gradle/libs.versions.toml`.
+The repository currently contains the Gradle wrapper properties file but not the wrapper launcher/JAR. Use an installed Gradle 9.9.3 distribution for this source snapshot.
 
 ## Firewall implementation
 
-The current backend invokes `su -c` and manages dedicated `LATTICE_*` chains in the IPv4 and IPv6 `filter/OUTPUT` tables. Rules match app UIDs using the Linux `owner` match and match egress interfaces to distinguish Wi-Fi and cellular traffic. The code does not start `VpnService` or create a TUN interface.
+The backend invokes `su -c` and manages dedicated `LATTICE_*` chains in the IPv4 and IPv6 `filter/OUTPUT` tables. Rules match app UIDs using the Linux `owner` match and the actual egress interface name. The app does not start `VpnService`, create a TUN interface, or run a DNS proxy.
 
-Configured interface prefixes currently include:
+At rule-application time the backend enumerates `/sys/class/net` and classifies these interface-name families:
 
-- Wi-Fi: `wlan+`, `swlan+`
-- Cellular: `rmnet+`, `v4-rmnet+`, `v6-rmnet+`, `r_rmnet+`, `ccmni+`, `wwan+`, `pdp+`, `ccinet+`
+- Wi-Fi: `wlan*`, `swlan*`
+- Cellular: `rmnet*`, `v4-rmnet*`, `v6-rmnet*`, `r_rmnet*`, `ccmni*`, `wwan*`, `pdp*`, `ccinet*`
 
-These names are assumptions for common Android vendor configurations, not a guarantee for every ROM. In particular, validate the actual POCO F6 / HyperOS interface names before trusting mobile-data restrictions.
+When a requested network type has no matching interface, rule application fails rather than claiming that traffic is blocked. Interface names still vary by device and ROM; confirm the POCO F6 / HyperOS names before trusting the restrictions.
+
+## Dependency assistant: what it can and cannot tell you
+
+The assistant combines a small curated advisory list with Netfilter counters. Counters identify a UID whose traffic was blocked. They do **not** reveal Android IPC relationships, prove that another app depends on that UID, or establish that a feature failed because of the block. Recommendation notes are warnings to help testing, not confirmed dependency declarations.
+
+The bundled list includes common Android/Google components. It can be updated from the repository's JSON catalogue and is cached for offline use.
 
 ## Known limitations and safety notes
 
-1. **Do not run alongside AFWall+ or another firewall manager** that also changes the `OUTPUT` chains. Multiple firewall managers can conflict.
-2. The current backend uses `iptables` and `ip6tables` command interfaces. It does not yet contain an independent native `nft` implementation.
-3. Both IPv4 and IPv6 tools and compatible owner/interface matches are required. Missing IPv6 support must be treated as incomplete filtering because IPv6 traffic could otherwise bypass rules.
-4. Netfilter rules see UIDs, not package names. Packages sharing a UID cannot be controlled independently; exceptions can affect the entire shared-UID group.
-5. The current global block is scoped to installed application UIDs (UID 10000 and above). It does not comprehensively firewall every Android system daemon below that range.
-6. A separate VPN app may use a TUN interface. Lattice does not implement VPN/TUN filtering.
-7. Packet counters indicate blocked traffic attempts. They do not establish that the traffic was a required dependency or that a particular app feature failed because of it.
-8. Disable the firewall from the app or QS tile before uninstalling it. Test that disabling removes only Lattice's own chains and restores access.
-9. Android multi-user/work-profile behavior has not been validated.
-10. No APK has been compiled or tested on a POCO F6 / HyperOS / KernelSU device yet.
+1. Do not run Lattice alongside AFWall+ or another firewall manager that also modifies the `OUTPUT` chains.
+2. The current backend uses `iptables` and `ip6tables`; it does not have an independent native `nft` backend.
+3. Both IPv4 and IPv6 command tools and compatible owner/interface matches are required. Missing IPv6 support is treated as incomplete filtering.
+4. Netfilter rules see UIDs, not package names. Packages sharing a UID cannot be controlled independently; an exception affects the whole shared-UID group.
+5. Android core processes with UIDs below 10000 are not covered by the app-UID rules.
+6. A separate VPN app may route traffic through a TUN interface. Lattice does not filter VPN/TUN traffic.
+7. Work-profile and multi-user behavior have not been validated.
+8. The root backend and interface classification have not been tested on a POCO F6 / HyperOS / KernelSU device.
+9. Disable the firewall from the app or QS tile before uninstalling it. Verify that disabling removes only Lattice's own chains and restores connectivity.
+10. Keep a recovery method available before testing any global block.
 
 ## First device-test checklist
 
-Before enabling global blocks on a daily-use device:
+Before using global blocks on a daily-use device:
 
 - Grant root access to Lattice in KernelSU / KernelSU Next.
 - Confirm `iptables`, `ip6tables`, and the owner match are available.
-- Inspect `/sys/class/net` and verify the Wi-Fi and cellular interface names match the configured prefixes.
+- Compare `/sys/class/net` on the device with the supported interface-name families above.
 - Test one app blocked on Wi-Fi while still allowed on cellular data.
 - Test one app blocked on cellular data while still allowed on Wi-Fi.
 - Repeat with IPv4 and IPv6 traffic.
-- Test global block plus one exception.
+- Test global block plus an individual app exception.
 - Test profile switching, reboot restoration, package install/remove updates, and the QS tile.
 - Confirm disabling the firewall restores connectivity.
-- Keep a recovery method available before testing.
 
 ## Repository layout
 
@@ -83,7 +97,6 @@ app/src/main/java/dev/lattice/firewall/
   tile/        master Quick Settings tile
   ui/          Material 3 Expressive interface
 catalog/       bundled recommended-system-app catalogue
-.github/       Android build workflow
 ```
 
 ## License
