@@ -1,0 +1,20 @@
+[
+  {
+    "packageName": "com.google.android.gms",
+    "title": "Google Play services",
+    "reason": "Some apps depend on it for push notifications, sign-in, location, and other Google APIs. Blocking it may affect more than one app.",
+    "severity": "warning"
+  },
+  {
+    "packageName": "com.google.android.gsf",
+    "title": "Google Services Framework",
+    "reason": "May be involved in Google account and device-service communication. Effects vary by ROM and app.",
+    "severity": "warning"
+  },
+  {
+    "packageName": "com.android.providers.downloads",
+    "title": "Download Manager",
+    "reason": "Some apps use Android's download provider for downloads and updates. Blocking it may interrupt those tasks.",
+    "severity": "notice"
+  }
+]
