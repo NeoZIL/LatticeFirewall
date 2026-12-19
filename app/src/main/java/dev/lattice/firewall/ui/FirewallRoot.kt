@@ -4,6 +4,12 @@ import android.content.Context
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.rememberScrollState
@@ -194,7 +200,20 @@ fun FirewallRoot() {
         }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            AnimatedContent(targetState = page, label = "page-transition") { target ->
+            AnimatedContent(
+                targetState = page,
+                transitionSpec = {
+                    (slideInHorizontally(
+                        initialOffsetX = { it / 12 },
+                        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
+                    ) + fadeIn()) togetherWith
+                    (slideOutHorizontally(
+                        targetOffsetX = { -it / 18 },
+                        animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMedium)
+                    ) + fadeOut())
+                },
+                label = "page-transition"
+            ) { target ->
                 when (target) {
                     Page.APPS -> AppsPage(
                         apps = apps,
@@ -283,8 +302,10 @@ private fun AppsPage(
         Spacer(Modifier.height(14.dp))
         ElevatedCard(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(if (state.firewallEnabled) "Firewall active" else "Firewall inactive", style = MaterialTheme.typography.titleMedium)
+                Column(Modifier.weight(1f).animateContentSize()) {
+                    AnimatedContent(targetState = state.firewallEnabled, label = "firewall-status") { active ->
+                        Text(if (active) "Firewall active" else "Firewall inactive", style = MaterialTheme.typography.titleMedium)
+                    }
                     Text(rootMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(checked = state.firewallEnabled, onCheckedChange = onFirewallToggle)
@@ -297,12 +318,6 @@ private fun AppsPage(
             shape = RoundedCornerShape(24.dp)
         )
         Spacer(Modifier.height(12.dp))
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("APPLICATION", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Icon(Icons.Rounded.Wifi, contentDescription = "Wi-Fi", tint = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.width(26.dp))
-            Icon(Icons.Rounded.SignalCellularAlt, contentDescription = "Mobile data", tint = MaterialTheme.colorScheme.primary)
-        }
         Spacer(Modifier.height(8.dp))
         if (filtered.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("No apps found", color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -324,8 +339,21 @@ private fun AppRow(app: AppDescriptor, wifiAllowed: Boolean, mobileAllowed: Bool
     val bitmap = remember(app.packageName) {
         runCatching { context.packageManager.getApplicationIcon(app.packageName).toBitmap().asImageBitmap() }.getOrNull()
     }
+    val wifiTint by animateColorAsState(
+        targetValue = if (wifiAllowed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+        label = "wifi-access-tint"
+    )
+    val mobileTint by animateColorAsState(
+        targetValue = if (mobileAllowed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+        label = "mobile-access-tint"
+    )
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).padding(horizontal = 8.dp, vertical = 7.dp),
+        Modifier.fillMaxWidth()
+            .animateContentSize(spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow))
+            .clip(RoundedCornerShape(20.dp))
+            .padding(horizontal = 8.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Surface(shape = RoundedCornerShape(13.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.size(42.dp)) {
@@ -340,10 +368,14 @@ private fun AppRow(app: AppDescriptor, wifiAllowed: Boolean, mobileAllowed: Bool
             }
         }
         IconButton(onClick = onWifi, enabled = app.controlWarning == null) {
-            Icon(if (wifiAllowed) Icons.Rounded.Wifi else Icons.Rounded.WifiOff, contentDescription = "Toggle Wi-Fi", tint = if (wifiAllowed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+            AnimatedContent(targetState = wifiAllowed, label = "wifi-access-icon") { allowed ->
+                Icon(if (allowed) Icons.Rounded.Wifi else Icons.Rounded.WifiOff, contentDescription = if (allowed) "Wi-Fi allowed" else "Wi-Fi blocked", tint = wifiTint)
+            }
         }
         IconButton(onClick = onMobile, enabled = app.controlWarning == null) {
-            Icon(Icons.Rounded.SignalCellularAlt, contentDescription = "Toggle mobile data", tint = if (mobileAllowed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+            AnimatedContent(targetState = mobileAllowed, label = "mobile-access-icon") { allowed ->
+                Icon(Icons.Rounded.SignalCellularAlt, contentDescription = if (allowed) "Mobile data allowed" else "Mobile data blocked", tint = mobileTint)
+            }
         }
     }
 }
@@ -371,14 +403,26 @@ private fun SettingsPage(
             GlobalBlockButton(
                 modifier = Modifier.weight(1f), title = "Wi-Fi", subtitle = "Block all apps",
                 icon = Icons.Rounded.Wifi, blocked = p.blockAllWifi
-            ) { onState(state.copy(profiles = state.profiles.map { if (it.id == p.id) it.copy(blockAllWifi = !p.blockAllWifi) else it })) }
+            ) {
+                val enablingGlobalBlock = !p.blockAllWifi
+                onState(state.copy(
+                    firewallEnabled = state.firewallEnabled || enablingGlobalBlock,
+                    profiles = state.profiles.map { if (it.id == p.id) it.copy(blockAllWifi = enablingGlobalBlock) else it }
+                ))
+            }
             GlobalBlockButton(
                 modifier = Modifier.weight(1f), title = "Mobile data", subtitle = "Block all apps",
                 icon = Icons.Rounded.SignalCellularAlt, blocked = p.blockAllMobile
-            ) { onState(state.copy(profiles = state.profiles.map { if (it.id == p.id) it.copy(blockAllMobile = !p.blockAllMobile) else it })) }
+            ) {
+                val enablingGlobalBlock = !p.blockAllMobile
+                onState(state.copy(
+                    firewallEnabled = state.firewallEnabled || enablingGlobalBlock,
+                    profiles = state.profiles.map { if (it.id == p.id) it.copy(blockAllMobile = enablingGlobalBlock) else it }
+                ))
+            }
         }
         Spacer(Modifier.height(8.dp))
-        Text("Apps can be allowed individually from the Apps screen while global blocking is active.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Turning on a global block also enables the firewall. Individual apps can be exempted from the Apps screen.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(20.dp))
         Text("PROFILES", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(8.dp))
@@ -487,7 +531,9 @@ private fun GlobalBlockButton(
             Icon(icon, contentDescription = null, modifier = Modifier.size(30.dp))
             Column {
                 Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text(if (blocked) "BLOCKED" else "ALLOWED", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                AnimatedContent(targetState = blocked, label = "global-block-status") { isBlocked ->
+                    Text(if (isBlocked) "BLOCKED" else "ALLOWED", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                }
                 Text(subtitle, style = MaterialTheme.typography.labelSmall)
             }
         }
