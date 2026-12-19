@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   build:
-    name: Compile debug APK
+    name: Build debug and release APKs
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -53,14 +53,14 @@ jobs:
           test -d "$SDK_ROOT/platforms/android-37"
           test -d "$SDK_ROOT/build-tools/36.0.0"
 
-      - name: Build debug APK
+      - name: Build APKs
         shell: bash
         run: |
           set -euo pipefail
           chmod +x ./gradlew
           ./gradlew --no-daemon --stacktrace :app:assembleDebug :app:assembleRelease
 
-      - name: Verify APK output
+      - name: Verify both APK outputs
         shell: bash
         run: |
           set -euo pipefail
