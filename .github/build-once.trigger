@@ -1,0 +1,1 @@
+One-time build trigger after correcting Material icon dependency version.
