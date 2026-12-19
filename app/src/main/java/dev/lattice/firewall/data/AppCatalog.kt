@@ -10,7 +10,7 @@ object AppCatalog {
    @Suppress("DEPRECATION")
    pm.getInstalledApplications(0)
   }
-  return packages.asSequence()
+  return packages.asSequence().filter { it.packageName != context.packageName }
    .map { info ->
     val isSystem = info.flags and ApplicationInfo.FLAG_SYSTEM != 0
     val label = runCatching { pm.getApplicationLabel(info).toString() }.getOrDefault(info.packageName)
