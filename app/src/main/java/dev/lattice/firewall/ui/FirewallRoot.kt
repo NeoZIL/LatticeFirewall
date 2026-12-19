@@ -109,22 +109,40 @@ fun FirewallRoot() {
                 }
 
                 if (result == null || result.success) {
-                    repository.save(next)
-                } else if (version == mutationVersion) {
-                    state = previous
-                    repository.save(previous)
-
-                    val restoration = if (previous.firewallEnabled) {
-                        withContext(Dispatchers.IO) { RootFirewall.apply(context, previous) }
-                    } else {
-                        null
+                    val saved = withContext(Dispatchers.IO) { repository.save(next) }
+                    if (saved) {
+                        state = next
+                    } else if (version == mutationVersion) {
+                        val restoration = if (rulesChanged) {
+                            withContext(Dispatchers.IO) {
+                                when {
+                                    previous.firewallEnabled -> RootFirewall.apply(context, previous)
+                                    next.firewallEnabled -> RootFirewall.disable()
+                                    else -> null
+                                }
+                            }
+                        } else null
+                        state = previous
+                        withContext(Dispatchers.IO) { repository.save(previous) }
+                        errorMessage = if (restoration != null && !restoration.success) {
+                            "Settings could not be saved and the previous firewall rules could not be restored."
+                        } else {
+                            "Settings could not be saved. Previous settings were restored."
+                        }
                     }
+                } else if (version == mutationVersion) {
+                    val restoration = withContext(Dispatchers.IO) {
+                        if (previous.firewallEnabled) RootFirewall.apply(context, previous)
+                        else RootFirewall.disable()
+                    }
+                    state = previous
+                    withContext(Dispatchers.IO) { repository.save(previous) }
 
-                    if (restoration != null && !restoration.success) {
+                    if (!restoration.success) {
                         withContext(Dispatchers.IO) { RootFirewall.disable() }
                         val safeState = previous.copy(firewallEnabled = false)
                         state = safeState
-                        repository.save(safeState)
+                        withContext(Dispatchers.IO) { repository.save(safeState) }
                         errorMessage = result.message +
                             " Previous rules could not be restored; firewall is now marked off."
                     } else {
