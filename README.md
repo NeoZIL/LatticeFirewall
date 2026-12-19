@@ -4,7 +4,7 @@
 
 Lattice Firewall is an early-alpha Android project built with Kotlin, Jetpack Compose, and Material 3 Expressive. It targets rooted Android devices using KernelSU / KernelSU Next through the standard `su` interface.
 
-> **Status: source alpha; not yet compiled or device-tested.** No installable APK has been verified. Do not rely on it as your only network protection, and do not enable global blocking on a daily-use device until recovery and disable behavior have been tested.
+> **Status: debug APK compiled successfully by GitHub Actions on 19 December 2026; not yet tested on a physical device.** The build artifact is available from [the successful Actions run](https://github.com/NeoZIL/LatticeFirewall/actions/runs/50517891300). This is a debug build, not a release-signed APK. Do not rely on it as your only network protection, and do not enable global blocking on a daily-use device until recovery and disable behavior have been tested.
 
 ## Finalized scope
 
@@ -23,9 +23,9 @@ Lattice Firewall is an early-alpha Android project built with Kotlin, Jetpack Co
 The project uses Gradle Kotlin DSL and a version catalog. Its configured toolchain is:
 
 - JDK 17
-- Android Gradle Plugin 9.6.0
-- Gradle 9.9.3
-- Android SDK platform 37 / Build Tools 37.0.0
+- Android Gradle Plugin 9.4.1
+- Gradle 9.8.1
+- Android SDK platform 37.2 / Build Tools 36.0.0
 - Kotlin 2.5.0
 - Jetpack Compose 1.13.1 and Material 3 1.5.0
 
@@ -45,7 +45,7 @@ The expected output, if compilation succeeds, is:
 app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The repository includes the official Gradle 9.9.3 wrapper launcher and JAR.
+The repository includes the Gradle wrapper launcher and JAR; the wrapper downloads the configured Gradle 9.8.1 distribution.
 
 ## Firewall implementation
 
