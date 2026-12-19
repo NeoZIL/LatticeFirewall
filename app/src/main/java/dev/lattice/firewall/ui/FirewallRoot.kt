@@ -84,11 +84,20 @@ fun FirewallRoot() {
             var errorMessage: String? = null
             persistMutex.withLock {
                 val previous = repository.load()
-                val result = withContext(Dispatchers.IO) {
-                    when {
-                        next.firewallEnabled -> RootFirewall.apply(context, next)
-                        previous.firewallEnabled -> RootFirewall.disable()
-                        else -> null
+                val rulesChanged =
+                    next.firewallEnabled != previous.firewallEnabled ||
+                    next.activeProfileId != previous.activeProfileId ||
+                    next.profiles != previous.profiles
+
+                val result = if (!rulesChanged) {
+                    null
+                } else {
+                    withContext(Dispatchers.IO) {
+                        when {
+                            next.firewallEnabled -> RootFirewall.apply(context, next)
+                            previous.firewallEnabled -> RootFirewall.disable()
+                            else -> null
+                        }
                     }
                 }
 
