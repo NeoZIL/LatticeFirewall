@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -297,7 +298,11 @@ private fun AppsPage(
                 Text("Lattice", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
                 Text("Per-app network access", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Icon(Icons.Rounded.Shield, contentDescription = null, modifier = Modifier.size(34.dp), tint = MaterialTheme.colorScheme.primary)
+            Image(
+                painter = painterResource(id = dev.lattice.firewall.R.drawable.lattice_launcher),
+                contentDescription = "Lattice Firewall",
+                modifier = Modifier.size(42.dp).clip(RoundedCornerShape(12.dp))
+            )
         }
         Spacer(Modifier.height(14.dp))
         ElevatedCard(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
