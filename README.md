@@ -4,7 +4,7 @@
 
 Lattice Firewall is an early-alpha Android project built with Kotlin, Jetpack Compose, and Material 3 Expressive. It targets rooted Android devices using KernelSU / KernelSU Next through the standard `su` interface.
 
-> **Status: alpha03.** GitHub Actions builds and signs both debug and non-debuggable release APKs. A cache-managed alpha test key is used for builds on the persistent CI build branch; keep that cache/branch for update-signature continuity. This is not a Play Store or production signing key. The firewall changes still require live testing on POCO F6 / HyperOS / KernelSU. Do not rely on it as your only network protection.
+> **Status: alpha04.** GitHub Actions built and signed both debug and non-debuggable release APKs; APK signature verification passed. The alpha signing key is stored in the default-branch Actions cache for future manual builds. This is a test key, not a Play Store or production signing key. Global and per-app filtering still require live testing on POCO F6 / HyperOS / KernelSU. Do not rely on this alpha as your only network protection.
 
 ## Finalized scope
 
@@ -50,7 +50,7 @@ The repository includes the Gradle wrapper launcher and JAR; the wrapper downloa
 
 ## Firewall implementation
 
-The backend invokes `su -c` and manages dedicated `LATTICE_*` chains in the IPv4 and IPv6 `filter/OUTPUT` tables. Rules match app UIDs using the Linux `owner` match and the actual egress interface name. The app does not start `VpnService`, create a TUN interface, or run a DNS proxy.
+The backend invokes `su -c` and manages dedicated `LATTICE_*` chains in the IPv4 and IPv6 `filter/OUTPUT` tables. Rules match app UIDs using the Linux `owner` match. Wi-Fi and cellular interface names are discovered from Android `ConnectivityManager` link properties, with interface-name-family fallbacks for rooted ROMs. The app does not start `VpnService`, create a TUN interface, or run a DNS proxy.
 
 At rule-application time the backend enumerates `/sys/class/net` and classifies these interface-name families:
 
