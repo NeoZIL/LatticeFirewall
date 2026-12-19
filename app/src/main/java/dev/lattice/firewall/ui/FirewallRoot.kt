@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import android.content.SharedPreferences
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,6 +58,13 @@ fun FirewallRoot() {
     val snackbars = remember { SnackbarHostState() }
 
     var state by remember { mutableStateOf(repository.load()) }
+    DisposableEffect(repository) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == FirewallRepository.KEY_STATE) state = repository.load()
+        }
+        repository.addStateListener(listener)
+        onDispose { repository.removeStateListener(listener) }
+    }
     var page by remember { mutableStateOf(Page.APPS) }
     var apps by remember { mutableStateOf(emptyList<AppDescriptor>()) }
     var allApps by remember { mutableStateOf(emptyList<AppDescriptor>()) }
@@ -301,7 +309,9 @@ private fun AppRow(app: AppDescriptor, wifiAllowed: Boolean, mobileAllowed: Bool
         Spacer(Modifier.width(11.dp))
         Column(Modifier.weight(1f)) {
             Text(app.label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(app.controlWarning ?: app.packageName, style = MaterialTheme.typography.labelSmall, color = if (app.controlWarning != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (app.controlWarning != null) {
+                Text(app.controlWarning, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
         IconButton(onClick = onWifi, enabled = app.controlWarning == null) {
             Icon(if (wifiAllowed) Icons.Rounded.Wifi else Icons.Rounded.WifiOff, contentDescription = "Toggle Wi-Fi", tint = if (wifiAllowed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
