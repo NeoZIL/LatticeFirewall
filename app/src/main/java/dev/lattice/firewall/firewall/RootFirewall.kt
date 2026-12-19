@@ -1,6 +1,8 @@
 package dev.lattice.firewall.firewall
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import dev.lattice.firewall.data.AppCatalog
 import dev.lattice.firewall.data.FirewallState
 import java.util.concurrent.CompletableFuture
@@ -34,6 +36,7 @@ object RootFirewall {
             .filter { it >= 10_000 }
             .toSet()
         val groupedByUid = apps.groupBy { it.uid }
+        val interfaceMap = discoverNetworkInterfaces(context)
 
         // A shared UID is exempt as a whole if any package in that UID group
         // is explicitly exempted. Global blocks use one interface-wide DROP
@@ -58,6 +61,8 @@ object RootFirewall {
                 mobileGlobal = profile.blockAllMobile,
                 wifiExceptionUids = wifiExceptionUids.sorted().joinToString(" "),
                 mobileExceptionUids = mobileExceptionUids.sorted().joinToString(" "),
+                wifiInterfaces = interfaceMap.wifi.joinToString(" "),
+                mobileInterfaces = interfaceMap.mobile.joinToString(" "),
                 needsWifi = profile.blockAllWifi || wifiUids.isNotEmpty(),
                 needsMobile = profile.blockAllMobile || mobileUids.isNotEmpty()
             )
@@ -122,6 +127,29 @@ object RootFirewall {
         return result to counts
     }
 
+    private data class InterfaceMap(val wifi: Set<String>, val mobile: Set<String>)
+
+    private fun discoverNetworkInterfaces(context: Context): InterfaceMap {
+        val wifi = sortedSetOf<String>()
+        val mobile = sortedSetOf<String>()
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return InterfaceMap(wifi, mobile)
+
+        runCatching {
+            manager.allNetworks.forEach { network ->
+                val capabilities = manager.getNetworkCapabilities(network) ?: return@forEach
+                val interfaceName = manager.getLinkProperties(network)?.interfaceName
+                    ?.takeIf { it.matches(Regex("^[A-Za-z0-9_.-]{1,15}$")) }
+                    ?: return@forEach
+                when {
+                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> wifi += interfaceName
+                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> mobile += interfaceName
+                }
+            }
+        }
+        return InterfaceMap(wifi, mobile)
+    }
+
     private fun buildApplyScript(
         wifiUids: String,
         mobileUids: String,
@@ -129,6 +157,8 @@ object RootFirewall {
         mobileGlobal: Boolean,
         wifiExceptionUids: String,
         mobileExceptionUids: String,
+        wifiInterfaces: String,
+        mobileInterfaces: String,
         needsWifi: Boolean,
         needsMobile: Boolean
     ): String {
@@ -154,6 +184,28 @@ object RootFirewall {
             MOBILE_UIDS="$mobileUids"
             WIFI_EXCEPTIONS="$wifiExceptionUids"
             MOBILE_EXCEPTIONS="$mobileExceptionUids"
+            WIFI_INTERFACES="$wifiInterfaces"
+            MOBILE_INTERFACES="$mobileInterfaces"
+
+            is_wifi_interface() {
+              IFACE_NAME="${'$'}1"
+              case "${'$'}IFACE_NAME" in wlan*|swlan*) return 0 ;; esac
+              for EXPECTED in $WIFI_INTERFACES; do
+                [ "${'$'}IFACE_NAME" = "${'$'}EXPECTED" ] && return 0
+              done
+              return 1
+            }
+
+            is_mobile_interface() {
+              IFACE_NAME="${'$'}1"
+              case "${'$'}IFACE_NAME" in
+                rmnet*|v4-rmnet*|v6-rmnet*|r_rmnet*|ccmni*|wwan*|pdp*|ccinet*) return 0 ;;
+              esac
+              for EXPECTED in $MOBILE_INTERFACES; do
+                [ "${'$'}IFACE_NAME" = "${'$'}EXPECTED" ] && return 0
+              done
+              return 1
+            }
 
             cleanup_stage() {
               T="${'$'}1"
@@ -186,38 +238,35 @@ object RootFirewall {
                 [ -e "${'$'}IFACE_PATH" ] || continue
                 IFACE="${'$'}{IFACE_PATH##*/}"
 
-                case "${'$'}IFACE" in
-                  wlan*|swlan*)
-                    WIFI_COUNT=$((WIFI_COUNT + 1))
-                    if [ "${'$'}WIFI_FLAG" = "1" ]; then
-                      if [ "${'$'}WIFI_GLOBAL" = "true" ]; then
-                        for UID in ${'$'}WIFI_EXCEPTIONS; do
-                          "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j RETURN || return 1
-                        done
-                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner 10000-2147483647 -j DROP || return 1
-                      else
-                        for UID in ${'$'}WIFI_UIDS; do
-                          "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j DROP || return 1
-                        done
-                      fi
+                if is_wifi_interface "${'$'}IFACE"; then
+                  WIFI_COUNT=$((WIFI_COUNT + 1))
+                  if [ "${'$'}WIFI_FLAG" = "1" ]; then
+                    if [ "${'$'}WIFI_GLOBAL" = "true" ]; then
+                      for UID in ${'$'}WIFI_EXCEPTIONS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j RETURN || return 1
+                      done
+                      "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner 10000-2147483647 -j DROP || return 1
+                    else
+                      for UID in ${'$'}WIFI_UIDS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j DROP || return 1
+                      done
                     fi
-                    ;;
-                  rmnet*|v4-rmnet*|v6-rmnet*|r_rmnet*|ccmni*|wwan*|pdp*|ccinet*)
-                    MOBILE_COUNT=$((MOBILE_COUNT + 1))
-                    if [ "${'$'}MOBILE_FLAG" = "1" ]; then
-                      if [ "${'$'}MOBILE_GLOBAL" = "true" ]; then
-                        for UID in ${'$'}MOBILE_EXCEPTIONS; do
-                          "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j RETURN || return 1
-                        done
-                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner 10000-2147483647 -j DROP || return 1
-                      else
-                        for UID in ${'$'}MOBILE_UIDS; do
-                          "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j DROP || return 1
-                        done
-                      fi
+                  fi
+                elif is_mobile_interface "${'$'}IFACE"; then
+                  MOBILE_COUNT=$((MOBILE_COUNT + 1))
+                  if [ "${'$'}MOBILE_FLAG" = "1" ]; then
+                    if [ "${'$'}MOBILE_GLOBAL" = "true" ]; then
+                      for UID in ${'$'}MOBILE_EXCEPTIONS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j RETURN || return 1
+                      done
+                      "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner 10000-2147483647 -j DROP || return 1
+                    else
+                      for UID in ${'$'}MOBILE_UIDS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j DROP || return 1
+                      done
                     fi
-                    ;;
-                esac
+                  fi
+                fi
               done
 
               if [ "${'$'}WIFI_FLAG" = "1" ] && [ "${'$'}WIFI_COUNT" -eq 0 ]; then
@@ -238,6 +287,8 @@ object RootFirewall {
               "${'$'}T" -t filter -F "${'$'}CHAIN" >/dev/null 2>&1 || true
               "${'$'}T" -t filter -X "${'$'}CHAIN" >/dev/null 2>&1 || true
             }
+
+            echo "Detected Wi-Fi interfaces: $WIFI_INTERFACES; mobile interfaces: $MOBILE_INTERFACES"
 
             if ! prepare_stage "${'$'}IPT"; then
               cleanup_stage "${'$'}IPT"
