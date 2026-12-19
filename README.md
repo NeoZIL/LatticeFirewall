@@ -42,7 +42,8 @@ gradlew.bat :app:assembleDebug :app:assembleRelease
 The expected outputs, if compilation succeeds, are:
 
 ```text
-app/build/outputs/apk/release/app-release.apk (release variant)\napp/build/outputs/apk/debug/app-debug.apk (debug variant)
+app/build/outputs/apk/release/app-release.apk  # release variant
+app/build/outputs/apk/debug/app-debug.apk    # debug variant
 ```
 
 The repository includes the Gradle wrapper launcher and JAR; the wrapper downloads the configured Gradle 9.8.1 distribution. The release variant uses the debug signing certificate until a private release keystore is configured. Its signature is not suitable for Play distribution or for upgrades signed with a different key.
