@@ -161,7 +161,7 @@ fun FirewallRoot() {
             AnimatedContent(targetState = page, label = "page-transition") { target ->
                 when (target) {
                     Page.APPS -> AppsPage(
-                        apps = allApps,
+                        apps = apps,
                         state = state,
                         search = appSearch,
                         onSearch = { appSearch = it },
@@ -178,7 +178,7 @@ fun FirewallRoot() {
                     )
                     Page.RECOMMENDED -> RecommendedPage(
                         items = recommended,
-                        apps = apps,
+                        apps = allApps,
                         state = state,
                         counters = counters,
                         updatedAt = recommendationsUpdated,
