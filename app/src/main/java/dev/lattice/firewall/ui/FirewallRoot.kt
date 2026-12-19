@@ -456,6 +456,12 @@ private fun RecommendedPage(
     val installed = apps.associateBy { it.packageName }
     val p = state.activeProfile
     val matched = items.filter { it.packageName in installed }
+    val blockedActivity = apps.asSequence()
+        .filter { (counters[it.uid] ?: 0L) > 0L }
+        .distinctBy { it.uid }
+        .sortedByDescending { counters[it.uid] ?: 0L }
+        .take(5)
+        .toList()
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -480,6 +486,29 @@ private fun RecommendedPage(
         }
         Spacer(Modifier.height(10.dp))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
+            item(key = "blocked-activity") {
+                ElevatedCard(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                        Text("Observed blocked activity", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        if (!state.firewallEnabled) {
+                            Text("Enable the firewall to collect blocked-attempt counters.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else if (blockedActivity.isEmpty()) {
+                            Text("No blocked attempts recorded in the current rules yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else {
+                            blockedActivity.forEach { app ->
+                                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(app.label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text((counters[app.uid] ?: 0L).toString() + " attempts", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                        Text("Counts identify the UID that attempted blocked traffic; they do not prove an app dependency.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            item(key = "supporting-apps-heading") {
+                Text("Potential supporting apps", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            }
             items(matched, key = { it.packageName }) { rec ->
                 val app = installed.getValue(rec.packageName)
                 ElevatedCard(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
@@ -488,7 +517,7 @@ private fun RecommendedPage(
                         Text(rec.reason, style = MaterialTheme.typography.bodySmall)
                         Text("Blocked packets observed: " + (counters[app.uid] ?: 0L), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            TextButton(onClick = { onAllowWifi(rec.packageName) }) { Icon(Icons.Rounded.Wifi, contentDescription = null); Text("Allow") }
+                            TextButton(onClick = { onAllowWifi(rec.packageName) }) { Icon(Icons.Rounded.Wifi, contentDescription = null); Text("Allow Wi-Fi") }
                             TextButton(onClick = { onAllowMobile(rec.packageName) }) { Icon(Icons.Rounded.SignalCellularAlt, contentDescription = null); Text("Allow mobile") }
                         }
                     }
