@@ -22,6 +22,7 @@ object RootFirewall {
         val output: String = ""
     )
 
+    @Synchronized
     fun apply(context: Context, state: FirewallState): Result {
         if (!state.firewallEnabled) return disable()
 
@@ -64,6 +65,7 @@ object RootFirewall {
      * Removes only Lattice-owned jumps and chains. Other firewall chains are
      * deliberately left untouched.
      */
+    @Synchronized
     fun disable(): Result = runAsRoot(
         """
         #!/system/bin/sh
@@ -94,6 +96,7 @@ object RootFirewall {
      * Reads Netfilter packet counters for Lattice DROP rules. The returned
      * counts are traffic attempts, not evidence of another app's dependency.
      */
+    @Synchronized
     fun readBlockedPackets(): Pair<Result, Map<Int, Long>> {
         val result = runAsRoot(
             """
