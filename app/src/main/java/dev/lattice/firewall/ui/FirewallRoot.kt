@@ -198,6 +198,7 @@ fun FirewallRoot() {
                 when (target) {
                     Page.APPS -> AppsPage(
                         apps = apps,
+                        allApps = allApps,
                         state = state,
                         search = appSearch,
                         onSearch = { appSearch = it },
@@ -245,6 +246,7 @@ fun FirewallRoot() {
 @Composable
 private fun AppsPage(
     apps: List<AppDescriptor>,
+    allApps: List<AppDescriptor>,
     state: FirewallState,
     search: String,
     onSearch: (String) -> Unit,
@@ -253,6 +255,21 @@ private fun AppsPage(
     onToggle: (AppDescriptor, Boolean) -> Unit
 ) {
     val p = state.activeProfile
+    val uidByPackage = allApps.associate { it.packageName to it.uid }
+    val blockedWifiUids = if (p.blockAllWifi) {
+        allApps.groupBy { it.uid }
+            .filterValues { group -> group.none { it.packageName in p.wifiExceptions } }
+            .keys
+    } else {
+        p.blockedWifiPackages.mapNotNull(uidByPackage::get).toSet()
+    }
+    val blockedMobileUids = if (p.blockAllMobile) {
+        allApps.groupBy { it.uid }
+            .filterValues { group -> group.none { it.packageName in p.mobileExceptions } }
+            .keys
+    } else {
+        p.blockedMobilePackages.mapNotNull(uidByPackage::get).toSet()
+    }
     val filtered = apps.filter { it.label.contains(search, true) || it.packageName.contains(search, true) }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(16.dp))
@@ -292,8 +309,8 @@ private fun AppsPage(
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
                 items(filtered, key = { it.packageName }) { app ->
-                    val wifiAllowed = if (p.blockAllWifi) app.packageName in p.wifiExceptions else app.packageName !in p.blockedWifiPackages
-                    val mobileAllowed = if (p.blockAllMobile) app.packageName in p.mobileExceptions else app.packageName !in p.blockedMobilePackages
+                    val wifiAllowed = app.uid !in blockedWifiUids
+                    val mobileAllowed = app.uid !in blockedMobileUids
                     AppRow(app, wifiAllowed, mobileAllowed, onWifi = { onToggle(app, true) }, onMobile = { onToggle(app, false) })
                 }
             }
