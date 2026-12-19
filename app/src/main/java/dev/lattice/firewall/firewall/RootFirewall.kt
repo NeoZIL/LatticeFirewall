@@ -35,28 +35,28 @@ object RootFirewall {
             .toSet()
         val groupedByUid = apps.groupBy { it.uid }
 
-        val wifiUids = if (profile.blockAllWifi) {
-            groupedByUid
-                .filterValues { group -> group.none { it.packageName in profile.wifiExceptions } }
-                .keys
-        } else {
-            profile.blockedWifiPackages.mapNotNull(uidByPackage::get).toSet()
-        }.intersect(allAppUids)
+        val wifiExceptionUids = groupedByUid
+            .filterValues { group -> group.any { it.packageName in profile.wifiExceptions } }
+            .keys.intersect(allAppUids)
+        val mobileExceptionUids = groupedByUid
+            .filterValues { group -> group.any { it.packageName in profile.mobileExceptions } }
+            .keys.intersect(allAppUids)
 
-        val mobileUids = if (profile.blockAllMobile) {
-            groupedByUid
-                .filterValues { group -> group.none { it.packageName in profile.mobileExceptions } }
-                .keys
-        } else {
-            profile.blockedMobilePackages.mapNotNull(uidByPackage::get).toSet()
-        }.intersect(allAppUids)
+        val wifiUids = if (profile.blockAllWifi) emptySet()
+            else profile.blockedWifiPackages.mapNotNull(uidByPackage::get).toSet().intersect(allAppUids)
+        val mobileUids = if (profile.blockAllMobile) emptySet()
+            else profile.blockedMobilePackages.mapNotNull(uidByPackage::get).toSet().intersect(allAppUids)
 
         return runAsRoot(
             buildApplyScript(
                 wifiUids = wifiUids.sorted().joinToString(" "),
                 mobileUids = mobileUids.sorted().joinToString(" "),
-                needsWifi = wifiUids.isNotEmpty(),
-                needsMobile = mobileUids.isNotEmpty()
+                wifiGlobal = profile.blockAllWifi,
+                mobileGlobal = profile.blockAllMobile,
+                wifiExceptionUids = wifiExceptionUids.sorted().joinToString(" "),
+                mobileExceptionUids = mobileExceptionUids.sorted().joinToString(" "),
+                needsWifi = profile.blockAllWifi || wifiUids.isNotEmpty(),
+                needsMobile = profile.blockAllMobile || mobileUids.isNotEmpty()
             )
         )
     }
@@ -122,6 +122,10 @@ object RootFirewall {
     private fun buildApplyScript(
         wifiUids: String,
         mobileUids: String,
+        wifiGlobal: Boolean,
+        mobileGlobal: Boolean,
+        wifiExceptionUids: String,
+        mobileExceptionUids: String,
         needsWifi: Boolean,
         needsMobile: Boolean
     ): String {
