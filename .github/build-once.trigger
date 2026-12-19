@@ -1,0 +1,1 @@
+One-time alpha03 build: compact global Wi-Fi/mobile UID-range rules with per-UID exceptions, synchronous settings persistence, and failure rollback.
