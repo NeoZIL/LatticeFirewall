@@ -6,8 +6,13 @@ import java.net.HttpURLConnection
 import java.net.URL
 class RecommendationRepository(private val context: Context, private val store: FirewallRepository) {
  fun load(): List<AppRecommendation> {
-  val raw = store.loadRecommendations() ?: context.assets.open("recommended_apps.json").bufferedReader().use { it.readText() }
-  return parse(raw)
+  val bundled = context.assets.open("recommended_apps.json").bufferedReader().use { it.readText() }
+  val cached = store.loadRecommendations()
+  return if (cached.isNullOrBlank()) {
+   parse(bundled)
+  } else {
+   runCatching { parse(cached) }.getOrElse { parse(bundled) }
+  }
  }
  fun update(): UpdateResult {
   val endpoint = BuildConfig.RECOMMENDATIONS_URL.trim()
