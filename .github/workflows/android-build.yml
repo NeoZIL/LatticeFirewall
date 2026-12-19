@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - build-once
+      - build-once-*
     paths:
       - ".github/build-once.trigger"
 
@@ -42,7 +42,7 @@ jobs:
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" --install \
             "platforms;android-37.0" \
-            "build-tools;37.0.0" \
+            "build-tools;36.0.0" \
             "platform-tools"
 
           # API 37.0 is installed under android-37.0; provide the
@@ -51,7 +51,7 @@ jobs:
             ln -sfn android-37.0 "$SDK_ROOT/platforms/android-37"
           fi
           test -d "$SDK_ROOT/platforms/android-37"
-          test -d "$SDK_ROOT/build-tools/37.0.0"
+          test -d "$SDK_ROOT/build-tools/36.0.0"
 
       - name: Build debug APK
         shell: bash
