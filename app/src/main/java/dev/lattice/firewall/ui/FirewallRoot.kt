@@ -73,6 +73,7 @@ fun FirewallRoot() {
         state = next
         val version = ++mutationVersion
         scope.launch {
+            var errorMessage: String? = null
             persistMutex.withLock {
                 val previous = repository.load()
                 val result = withContext(Dispatchers.IO) {
@@ -100,17 +101,16 @@ fun FirewallRoot() {
                         val safeState = previous.copy(firewallEnabled = false)
                         state = safeState
                         repository.save(safeState)
-                        snackbars.showSnackbar(
-                            result.message + " Previous rules could not be restored; firewall is now marked off."
-                        )
+                        errorMessage = result.message +
+                            " Previous rules could not be restored; firewall is now marked off."
                     } else {
-                        snackbars.showSnackbar(result.message)
+                        errorMessage = result.message
                     }
                 }
             }
+            errorMessage?.let { snackbars.showSnackbar(it) }
         }
     }
-
     LaunchedEffect(Unit) {
         val root = withContext(Dispatchers.IO) { RootFirewall.checkRoot() }
         rootMessage = if (root.success) "Root access available" else "Root access unavailable"
