@@ -297,14 +297,14 @@ private fun AppsPage(
     val blockedWifiUids = if (p.blockAllWifi) {
         allApps.groupBy { it.uid }
             .filterValues { group -> group.none { it.packageName in p.wifiExceptions } }
-            .keys
+            .keys.filter { it >= 10_000 }.toSet()
     } else {
         p.blockedWifiPackages.mapNotNull(uidByPackage::get).toSet()
     }
     val blockedMobileUids = if (p.blockAllMobile) {
         allApps.groupBy { it.uid }
             .filterValues { group -> group.none { it.packageName in p.mobileExceptions } }
-            .keys
+            .keys.filter { it >= 10_000 }.toSet()
     } else {
         p.blockedMobilePackages.mapNotNull(uidByPackage::get).toSet()
     }
