@@ -1,0 +1,1 @@
+One-time APK build after fixing shell interpolation and moving compileSdk to API 37.2.
