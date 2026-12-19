@@ -2,12 +2,6 @@ name: Build Lattice Firewall
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - build-once-*
-    paths:
-      - ".github/build-once.trigger"
-
 permissions:
   contents: read
 
