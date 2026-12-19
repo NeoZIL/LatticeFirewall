@@ -15,8 +15,8 @@ android {
         applicationId = "dev.lattice.firewall"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.1.0-alpha03"
+        versionCode = 4
+        versionName = "0.1.0-alpha04"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         val recommendationsUrl = providers.gradleProperty("recommendationsUrl").orElse("https://raw.githubusercontent.com/NeoZIL/LatticeFirewall/main/catalog/recommended_apps.json").get()
         buildConfigField("String", "RECOMMENDATIONS_URL", "\"${recommendationsUrl}\"")
