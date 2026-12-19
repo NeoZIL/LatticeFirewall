@@ -86,7 +86,24 @@ fun FirewallRoot() {
                 } else if (version == mutationVersion) {
                     state = previous
                     repository.save(previous)
-                    snackbars.showSnackbar(result.message)
+
+                    val restoration = if (previous.firewallEnabled) {
+                        withContext(Dispatchers.IO) { RootFirewall.apply(context, previous) }
+                    } else {
+                        null
+                    }
+
+                    if (restoration != null && !restoration.success) {
+                        withContext(Dispatchers.IO) { RootFirewall.disable() }
+                        val safeState = previous.copy(firewallEnabled = false)
+                        state = safeState
+                        repository.save(safeState)
+                        snackbars.showSnackbar(
+                            result.message + " Previous rules could not be restored; firewall is now marked off."
+                        )
+                    } else {
+                        snackbars.showSnackbar(result.message)
+                    }
                 }
             }
         }
