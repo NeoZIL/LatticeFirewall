@@ -83,8 +83,8 @@ object RootFirewall {
 
         for T in "$(command -v iptables 2>/dev/null)" "$(command -v ip6tables 2>/dev/null)"; do
           [ -n "${'$'}T" ] || continue
-          remove_chain "${'$'}T" "$STAGE"
-          remove_chain "${'$'}T" "$CHAIN"
+          remove_chain "${'$'}T" "${'$'}STAGE"
+          remove_chain "${'$'}T" "${'$'}CHAIN"
         done
         exit 0
         """.trimIndent()
@@ -146,14 +146,14 @@ object RootFirewall {
 
             cleanup_stage() {
               T="${'$'}1"
-              while "${'$'}T" -t filter -D OUTPUT -j "$STAGE" >/dev/null 2>&1; do :; done
-              "${'$'}T" -t filter -F "$STAGE" >/dev/null 2>&1 || true
-              "${'$'}T" -t filter -X "$STAGE" >/dev/null 2>&1 || true
+              while "${'$'}T" -t filter -D OUTPUT -j "${'$'}STAGE" >/dev/null 2>&1; do :; done
+              "${'$'}T" -t filter -F "${'$'}STAGE" >/dev/null 2>&1 || true
+              "${'$'}T" -t filter -X "${'$'}STAGE" >/dev/null 2>&1 || true
             }
 
             cleanup_all() {
               T="${'$'}1"
-              for C in "$STAGE" "$CHAIN"; do
+              for C in "${'$'}STAGE" "${'$'}CHAIN"; do
                 while "${'$'}T" -t filter -D OUTPUT -j "${'$'}C" >/dev/null 2>&1; do :; done
                 "${'$'}T" -t filter -F "${'$'}C" >/dev/null 2>&1 || true
                 "${'$'}T" -t filter -X "${'$'}C" >/dev/null 2>&1 || true
@@ -163,7 +163,7 @@ object RootFirewall {
             prepare_stage() {
               T="${'$'}1"
               cleanup_stage "${'$'}T"
-              "${'$'}T" -t filter -N "$STAGE" || {
+              "${'$'}T" -t filter -N "${'$'}STAGE" || {
                 echo "Cannot create the temporary Lattice chain"
                 return 1
               }
@@ -178,28 +178,28 @@ object RootFirewall {
                 case "${'$'}IFACE" in
                   wlan*|swlan*)
                     WIFI_COUNT=$((WIFI_COUNT + 1))
-                    if [ "$WIFI_FLAG" = "1" ]; then
-                      for UID in $WIFI_UIDS; do
-                        "${'$'}T" -t filter -A "$STAGE" -o "$IFACE" -m owner --uid-owner "${'$'}UID" -j DROP || return 1
+                    if [ "${'$'}WIFI_FLAG" = "1" ]; then
+                      for UID in ${'$'}WIFI_UIDS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j DROP || return 1
                       done
                     fi
                     ;;
                   rmnet*|v4-rmnet*|v6-rmnet*|r_rmnet*|ccmni*|wwan*|pdp*|ccinet*)
                     MOBILE_COUNT=$((MOBILE_COUNT + 1))
-                    if [ "$MOBILE_FLAG" = "1" ]; then
-                      for UID in $MOBILE_UIDS; do
-                        "${'$'}T" -t filter -A "$STAGE" -o "$IFACE" -m owner --uid-owner "${'$'}UID" -j DROP || return 1
+                    if [ "${'$'}MOBILE_FLAG" = "1" ]; then
+                      for UID in ${'$'}MOBILE_UIDS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j DROP || return 1
                       done
                     fi
                     ;;
                 esac
               done
 
-              if [ "$WIFI_FLAG" = "1" ] && [ "$WIFI_COUNT" -eq 0 ]; then
+              if [ "${'$'}WIFI_FLAG" = "1" ] && [ "${'$'}WIFI_COUNT" -eq 0 ]; then
                 echo "No supported Wi-Fi interface found under /sys/class/net"
                 return 1
               fi
-              if [ "$MOBILE_FLAG" = "1" ] && [ "$MOBILE_COUNT" -eq 0 ]; then
+              if [ "${'$'}MOBILE_FLAG" = "1" ] && [ "${'$'}MOBILE_COUNT" -eq 0 ]; then
                 echo "No supported cellular interface found under /sys/class/net"
                 return 1
               fi
@@ -207,52 +207,52 @@ object RootFirewall {
 
             promote_stage() {
               T="${'$'}1"
-              while "${'$'}T" -t filter -D OUTPUT -j "$CHAIN" >/dev/null 2>&1; do :; done
-              "${'$'}T" -t filter -F "$CHAIN" >/dev/null 2>&1 || true
-              "${'$'}T" -t filter -X "$CHAIN" >/dev/null 2>&1 || true
-              "${'$'}T" -t filter -E "$STAGE" "$CHAIN"
+              while "${'$'}T" -t filter -D OUTPUT -j "${'$'}CHAIN" >/dev/null 2>&1; do :; done
+              "${'$'}T" -t filter -F "${'$'}CHAIN" >/dev/null 2>&1 || true
+              "${'$'}T" -t filter -X "${'$'}CHAIN" >/dev/null 2>&1 || true
+              "${'$'}T" -t filter -E "${'$'}STAGE" "${'$'}CHAIN"
             }
 
-            if ! prepare_stage "$IPT"; then
-              cleanup_stage "$IPT"
-              cleanup_stage "$IP6T"
+            if ! prepare_stage "${'$'}IPT"; then
+              cleanup_stage "${'$'}IPT"
+              cleanup_stage "${'$'}IP6T"
               echo "Could not prepare IPv4 firewall rules"
               exit 24
             fi
-            if ! prepare_stage "$IP6T"; then
-              cleanup_stage "$IPT"
-              cleanup_stage "$IP6T"
+            if ! prepare_stage "${'$'}IP6T"; then
+              cleanup_stage "${'$'}IPT"
+              cleanup_stage "${'$'}IP6T"
               echo "Could not prepare IPv6 firewall rules"
               exit 25
             fi
 
-            if ! "$IPT" -t filter -I OUTPUT 1 -j "$STAGE"; then
-              cleanup_stage "$IPT"
-              cleanup_stage "$IP6T"
+            if ! "${'$'}IPT" -t filter -I OUTPUT 1 -j "${'$'}STAGE"; then
+              cleanup_stage "${'$'}IPT"
+              cleanup_stage "${'$'}IP6T"
               echo "Could not activate IPv4 rules"
               exit 26
             fi
-            if ! "$IP6T" -t filter -I OUTPUT 1 -j "$STAGE"; then
-              cleanup_all "$IPT"
-              cleanup_all "$IP6T"
+            if ! "${'$'}IP6T" -t filter -I OUTPUT 1 -j "${'$'}STAGE"; then
+              cleanup_all "${'$'}IPT"
+              cleanup_all "${'$'}IP6T"
               echo "Could not activate IPv6 rules"
               exit 27
             fi
 
-            if ! promote_stage "$IPT"; then
-              cleanup_all "$IPT"
-              cleanup_all "$IP6T"
+            if ! promote_stage "${'$'}IPT"; then
+              cleanup_all "${'$'}IPT"
+              cleanup_all "${'$'}IP6T"
               echo "Could not switch IPv4 rules into place"
               exit 28
             fi
-            if ! promote_stage "$IP6T"; then
-              cleanup_all "$IPT"
-              cleanup_all "$IP6T"
+            if ! promote_stage "${'$'}IP6T"; then
+              cleanup_all "${'$'}IPT"
+              cleanup_all "${'$'}IP6T"
               echo "Could not switch IPv6 rules into place"
               exit 29
             fi
 
-            echo "Rules applied. Wi-Fi UIDs: $WIFI_UIDS; mobile UIDs: $MOBILE_UIDS"
+            echo "Rules applied. Wi-Fi UIDs: ${'$'}WIFI_UIDS; mobile UIDs: ${'$'}MOBILE_UIDS"
         """.trimIndent()
     }
 
