@@ -29,10 +29,14 @@ The project uses Gradle Kotlin DSL and a version catalog. Its configured toolcha
 - Kotlin 2.5.0
 - Jetpack Compose 1.13.1 and Material 3 1.5.0
 
-Install the matching Android SDK and Gradle 9.9.3, configure `ANDROID_HOME`, then run:
+Install the matching Android SDK and JDK 17, configure `ANDROID_HOME`, then run the bundled Gradle wrapper:
 
 ```bash
-gradle :app:assembleDebug
+# Linux / macOS
+./gradlew :app:assembleDebug
+
+# Windows
+gradlew.bat :app:assembleDebug
 ```
 
 The expected output, if compilation succeeds, is:
@@ -41,7 +45,7 @@ The expected output, if compilation succeeds, is:
 app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The repository currently contains the Gradle wrapper properties file but not the wrapper launcher/JAR. Use an installed Gradle 9.9.3 distribution for this source snapshot.
+The repository includes the official Gradle 9.9.3 wrapper launcher and JAR.
 
 ## Firewall implementation
 
