@@ -111,7 +111,7 @@ object RootFirewall {
         )
         if (!result.success) return result to emptyMap()
 
-        val regex = Regex("""\[(\d+):\d+\]\s+-A LATTICE_STAGE.*?--uid-owner\s+(\d+)""")
+        val regex = Regex("""\[(\d+):\d+\]\s+-A LATTICE_STAGE.*?--uid-owner\s+(\d+)(?![\d-])""")
         val counts = mutableMapOf<Int, Long>()
         result.output.lineSequence().forEach { line ->
             val match = regex.find(line) ?: return@forEach
