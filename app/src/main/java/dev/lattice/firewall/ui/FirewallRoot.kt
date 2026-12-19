@@ -111,7 +111,7 @@ fun FirewallRoot() {
                 if (result == null || result.success) {
                     val saved = withContext(Dispatchers.IO) { repository.save(next) }
                     if (saved) {
-                        state = next
+                        if (version == mutationVersion) state = next
                     } else if (version == mutationVersion) {
                         val restoration = if (rulesChanged) {
                             withContext(Dispatchers.IO) {
@@ -317,7 +317,7 @@ private fun AppsPage(
                 Text("Per-app network access", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Image(
-                painter = painterResource(id = dev.lattice.firewall.R.drawable.lattice_launcher),
+                painter = painterResource(id = dev.lattice.firewall.R.drawable.lattice_launcher_foreground),
                 contentDescription = "Lattice Firewall",
                 modifier = Modifier.size(42.dp).clip(RoundedCornerShape(12.dp))
             )
@@ -359,8 +359,17 @@ private fun AppsPage(
 @Composable
 private fun AppRow(app: AppDescriptor, wifiAllowed: Boolean, mobileAllowed: Boolean, onWifi: () -> Unit, onMobile: () -> Unit) {
     val context = LocalContext.current
-    val bitmap = remember(app.packageName) {
-        runCatching { context.packageManager.getApplicationIcon(app.packageName).toBitmap().asImageBitmap() }.getOrNull()
+    val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(
+        initialValue = null,
+        key1 = app.packageName
+    ) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                context.packageManager.getApplicationIcon(app.packageName)
+                    .toBitmap(width = 96, height = 96)
+                    .asImageBitmap()
+            }.getOrNull()
+        }
     }
     val wifiTint by animateColorAsState(
         targetValue = if (wifiAllowed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
