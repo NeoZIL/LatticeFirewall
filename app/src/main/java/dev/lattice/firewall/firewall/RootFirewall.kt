@@ -190,7 +190,1648 @@ object RootFirewall {
             is_wifi_interface() {
               IFACE_NAME="${'$'}1"
               case "${'$'}IFACE_NAME" in wlan*|swlan*) return 0 ;; esac
-              for EXPECTED in $WIFI_INTERFACES; do
+              for EXPECTED in ${'
+                [ "${'$'}IFACE_NAME" = "${'$'}EXPECTED" ] && return 0
+              done
+              return 1
+            }
+
+            is_mobile_interface() {
+              IFACE_NAME="${'$'}1"
+              case "${'$'}IFACE_NAME" in
+                rmnet*|v4-rmnet*|v6-rmnet*|r_rmnet*|ccmni*|wwan*|pdp*|ccinet*) return 0 ;;
+              esac
+              for EXPECTED in ${'
+                [ "${'$'}IFACE_NAME" = "${'$'}EXPECTED" ] && return 0
+              done
+              return 1
+            }
+
+            cleanup_stage() {
+              T="${'$'}1"
+              while "${'$'}T" -t filter -D OUTPUT -j "${'$'}STAGE" >/dev/null 2>&1; do :; done
+              "${'$'}T" -t filter -F "${'$'}STAGE" >/dev/null 2>&1 || true
+              "${'$'}T" -t filter -X "${'$'}STAGE" >/dev/null 2>&1 || true
+            }
+
+            cleanup_all() {
+              T="${'$'}1"
+              for C in "${'$'}STAGE" "${'$'}CHAIN"; do
+                while "${'$'}T" -t filter -D OUTPUT -j "${'$'}C" >/dev/null 2>&1; do :; done
+                "${'$'}T" -t filter -F "${'$'}C" >/dev/null 2>&1 || true
+                "${'$'}T" -t filter -X "${'$'}C" >/dev/null 2>&1 || true
+              done
+            }
+
+            prepare_stage() {
+              T="${'$'}1"
+              cleanup_stage "${'$'}T"
+              "${'$'}T" -t filter -N "${'$'}STAGE" || {
+                echo "Cannot create the temporary Lattice chain"
+                return 1
+              }
+
+              WIFI_COUNT=0
+              MOBILE_COUNT=0
+
+              for IFACE_PATH in /sys/class/net/*; do
+                [ -e "${'$'}IFACE_PATH" ] || continue
+                IFACE="${'$'}{IFACE_PATH##*/}"
+
+                if is_wifi_interface "${'$'}IFACE"; then
+                  WIFI_COUNT=$((WIFI_COUNT + 1))
+                  if [ "${'$'}WIFI_FLAG" = "1" ]; then
+                    if [ "${'$'}WIFI_GLOBAL" = "true" ]; then
+                      for UID in ${'$'}WIFI_EXCEPTIONS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j RETURN || return 1
+                      done
+                      "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner 10000-2147483647 -j DROP || return 1
+                    else
+                      for UID in ${'$'}WIFI_UIDS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j DROP || return 1
+                      done
+                    fi
+                  fi
+                elif is_mobile_interface "${'$'}IFACE"; then
+                  MOBILE_COUNT=$((MOBILE_COUNT + 1))
+                  if [ "${'$'}MOBILE_FLAG" = "1" ]; then
+                    if [ "${'$'}MOBILE_GLOBAL" = "true" ]; then
+                      for UID in ${'$'}MOBILE_EXCEPTIONS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j RETURN || return 1
+                      done
+                      "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner 10000-2147483647 -j DROP || return 1
+                    else
+                      for UID in ${'$'}MOBILE_UIDS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j DROP || return 1
+                      done
+                    fi
+                  fi
+                fi
+              done
+
+              if [ "${'$'}WIFI_FLAG" = "1" ] && [ "${'$'}WIFI_COUNT" -eq 0 ]; then
+                echo "No supported Wi-Fi interface found under /sys/class/net"
+                return 1
+              fi
+              if [ "${'$'}MOBILE_FLAG" = "1" ] && [ "${'$'}MOBILE_COUNT" -eq 0 ]; then
+                echo "No supported cellular interface found under /sys/class/net"
+                return 1
+              fi
+            }
+
+            promote_stage() {
+              T="${'$'}1"
+              # OUTPUT already jumps to LATTICE_STAGE. Keep that name stable;
+              # renaming it would leave OUTPUT targeting a missing chain.
+              while "${'$'}T" -t filter -D OUTPUT -j "${'$'}CHAIN" >/dev/null 2>&1; do :; done
+              "${'$'}T" -t filter -F "${'$'}CHAIN" >/dev/null 2>&1 || true
+              "${'$'}T" -t filter -X "${'$'}CHAIN" >/dev/null 2>&1 || true
+            }
+
+            echo "Detected Wi-Fi interfaces: ${'
+
+            if ! prepare_stage "${'$'}IPT"; then
+              cleanup_stage "${'$'}IPT"
+              cleanup_stage "${'$'}IP6T"
+              echo "Could not prepare IPv4 firewall rules"
+              exit 24
+            fi
+            if ! prepare_stage "${'$'}IP6T"; then
+              cleanup_stage "${'$'}IPT"
+              cleanup_stage "${'$'}IP6T"
+              echo "Could not prepare IPv6 firewall rules"
+              exit 25
+            fi
+
+            if ! "${'$'}IPT" -t filter -I OUTPUT 1 -j "${'$'}STAGE"; then
+              cleanup_stage "${'$'}IPT"
+              cleanup_stage "${'$'}IP6T"
+              echo "Could not activate IPv4 rules"
+              exit 26
+            fi
+            if ! "${'$'}IP6T" -t filter -I OUTPUT 1 -j "${'$'}STAGE"; then
+              cleanup_all "${'$'}IPT"
+              cleanup_all "${'$'}IP6T"
+              echo "Could not activate IPv6 rules"
+              exit 27
+            fi
+
+            if ! promote_stage "${'$'}IPT"; then
+              cleanup_all "${'$'}IPT"
+              cleanup_all "${'$'}IP6T"
+              echo "Could not switch IPv4 rules into place"
+              exit 28
+            fi
+            if ! promote_stage "${'$'}IP6T"; then
+              cleanup_all "${'$'}IPT"
+              cleanup_all "${'$'}IP6T"
+              echo "Could not switch IPv6 rules into place"
+              exit 29
+            fi
+
+            echo "Rules applied. Wi-Fi global: ${'$'}WIFI_GLOBAL; mobile global: ${'$'}MOBILE_GLOBAL; Wi-Fi UIDs: ${'$'}WIFI_UIDS; mobile UIDs: ${'$'}MOBILE_UIDS"
+        """.trimIndent()
+    }
+
+    private fun runAsRoot(script: String): Result = try {
+        val process = ProcessBuilder("su", "-c", script)
+            .redirectErrorStream(true)
+            .start()
+
+        val output = CompletableFuture.supplyAsync {
+            process.inputStream.bufferedReader().use { it.readText() }.trim()
+        }
+
+        if (!process.waitFor(35, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            process.waitFor(2, TimeUnit.SECONDS)
+            return Result(false, "Root command timed out.")
+        }
+
+        val log = runCatching { output.get(3, TimeUnit.SECONDS) }.getOrDefault("")
+        val success = process.exitValue() == 0
+        val message = if (success) {
+            "Root command completed."
+        } else {
+            log.lineSequence().lastOrNull { it.isNotBlank() } ?: "Root command failed."
+        }
+        Result(success, message, log)
+    } catch (error: Exception) {
+        Result(false, error.message ?: "Could not start root shell.")
+    }
+}
+}WIFI_INTERFACES; do
+                [ "${'$'}IFACE_NAME" = "${'$'}EXPECTED" ] && return 0
+              done
+              return 1
+            }
+
+            is_mobile_interface() {
+              IFACE_NAME="${'$'}1"
+              case "${'$'}IFACE_NAME" in
+                rmnet*|v4-rmnet*|v6-rmnet*|r_rmnet*|ccmni*|wwan*|pdp*|ccinet*) return 0 ;;
+              esac
+              for EXPECTED in $MOBILE_INTERFACES; do
+                [ "${'$'}IFACE_NAME" = "${'$'}EXPECTED" ] && return 0
+              done
+              return 1
+            }
+
+            cleanup_stage() {
+              T="${'$'}1"
+              while "${'$'}T" -t filter -D OUTPUT -j "${'$'}STAGE" >/dev/null 2>&1; do :; done
+              "${'$'}T" -t filter -F "${'$'}STAGE" >/dev/null 2>&1 || true
+              "${'$'}T" -t filter -X "${'$'}STAGE" >/dev/null 2>&1 || true
+            }
+
+            cleanup_all() {
+              T="${'$'}1"
+              for C in "${'$'}STAGE" "${'$'}CHAIN"; do
+                while "${'$'}T" -t filter -D OUTPUT -j "${'$'}C" >/dev/null 2>&1; do :; done
+                "${'$'}T" -t filter -F "${'$'}C" >/dev/null 2>&1 || true
+                "${'$'}T" -t filter -X "${'$'}C" >/dev/null 2>&1 || true
+              done
+            }
+
+            prepare_stage() {
+              T="${'$'}1"
+              cleanup_stage "${'$'}T"
+              "${'$'}T" -t filter -N "${'$'}STAGE" || {
+                echo "Cannot create the temporary Lattice chain"
+                return 1
+              }
+
+              WIFI_COUNT=0
+              MOBILE_COUNT=0
+
+              for IFACE_PATH in /sys/class/net/*; do
+                [ -e "${'$'}IFACE_PATH" ] || continue
+                IFACE="${'$'}{IFACE_PATH##*/}"
+
+                if is_wifi_interface "${'$'}IFACE"; then
+                  WIFI_COUNT=$((WIFI_COUNT + 1))
+                  if [ "${'$'}WIFI_FLAG" = "1" ]; then
+                    if [ "${'$'}WIFI_GLOBAL" = "true" ]; then
+                      for UID in ${'$'}WIFI_EXCEPTIONS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j RETURN || return 1
+                      done
+                      "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner 10000-2147483647 -j DROP || return 1
+                    else
+                      for UID in ${'$'}WIFI_UIDS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j DROP || return 1
+                      done
+                    fi
+                  fi
+                elif is_mobile_interface "${'$'}IFACE"; then
+                  MOBILE_COUNT=$((MOBILE_COUNT + 1))
+                  if [ "${'$'}MOBILE_FLAG" = "1" ]; then
+                    if [ "${'$'}MOBILE_GLOBAL" = "true" ]; then
+                      for UID in ${'$'}MOBILE_EXCEPTIONS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j RETURN || return 1
+                      done
+                      "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner 10000-2147483647 -j DROP || return 1
+                    else
+                      for UID in ${'$'}MOBILE_UIDS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j DROP || return 1
+                      done
+                    fi
+                  fi
+                fi
+              done
+
+              if [ "${'$'}WIFI_FLAG" = "1" ] && [ "${'$'}WIFI_COUNT" -eq 0 ]; then
+                echo "No supported Wi-Fi interface found under /sys/class/net"
+                return 1
+              fi
+              if [ "${'$'}MOBILE_FLAG" = "1" ] && [ "${'$'}MOBILE_COUNT" -eq 0 ]; then
+                echo "No supported cellular interface found under /sys/class/net"
+                return 1
+              fi
+            }
+
+            promote_stage() {
+              T="${'$'}1"
+              # OUTPUT already jumps to LATTICE_STAGE. Keep that name stable;
+              # renaming it would leave OUTPUT targeting a missing chain.
+              while "${'$'}T" -t filter -D OUTPUT -j "${'$'}CHAIN" >/dev/null 2>&1; do :; done
+              "${'$'}T" -t filter -F "${'$'}CHAIN" >/dev/null 2>&1 || true
+              "${'$'}T" -t filter -X "${'$'}CHAIN" >/dev/null 2>&1 || true
+            }
+
+            echo "Detected Wi-Fi interfaces: $WIFI_INTERFACES; mobile interfaces: $MOBILE_INTERFACES"
+
+            if ! prepare_stage "${'$'}IPT"; then
+              cleanup_stage "${'$'}IPT"
+              cleanup_stage "${'$'}IP6T"
+              echo "Could not prepare IPv4 firewall rules"
+              exit 24
+            fi
+            if ! prepare_stage "${'$'}IP6T"; then
+              cleanup_stage "${'$'}IPT"
+              cleanup_stage "${'$'}IP6T"
+              echo "Could not prepare IPv6 firewall rules"
+              exit 25
+            fi
+
+            if ! "${'$'}IPT" -t filter -I OUTPUT 1 -j "${'$'}STAGE"; then
+              cleanup_stage "${'$'}IPT"
+              cleanup_stage "${'$'}IP6T"
+              echo "Could not activate IPv4 rules"
+              exit 26
+            fi
+            if ! "${'$'}IP6T" -t filter -I OUTPUT 1 -j "${'$'}STAGE"; then
+              cleanup_all "${'$'}IPT"
+              cleanup_all "${'$'}IP6T"
+              echo "Could not activate IPv6 rules"
+              exit 27
+            fi
+
+            if ! promote_stage "${'$'}IPT"; then
+              cleanup_all "${'$'}IPT"
+              cleanup_all "${'$'}IP6T"
+              echo "Could not switch IPv4 rules into place"
+              exit 28
+            fi
+            if ! promote_stage "${'$'}IP6T"; then
+              cleanup_all "${'$'}IPT"
+              cleanup_all "${'$'}IP6T"
+              echo "Could not switch IPv6 rules into place"
+              exit 29
+            fi
+
+            echo "Rules applied. Wi-Fi global: ${'$'}WIFI_GLOBAL; mobile global: ${'$'}MOBILE_GLOBAL; Wi-Fi UIDs: ${'$'}WIFI_UIDS; mobile UIDs: ${'$'}MOBILE_UIDS"
+        """.trimIndent()
+    }
+
+    private fun runAsRoot(script: String): Result = try {
+        val process = ProcessBuilder("su", "-c", script)
+            .redirectErrorStream(true)
+            .start()
+
+        val output = CompletableFuture.supplyAsync {
+            process.inputStream.bufferedReader().use { it.readText() }.trim()
+        }
+
+        if (!process.waitFor(35, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            process.waitFor(2, TimeUnit.SECONDS)
+            return Result(false, "Root command timed out.")
+        }
+
+        val log = runCatching { output.get(3, TimeUnit.SECONDS) }.getOrDefault("")
+        val success = process.exitValue() == 0
+        val message = if (success) {
+            "Root command completed."
+        } else {
+            log.lineSequence().lastOrNull { it.isNotBlank() } ?: "Root command failed."
+        }
+        Result(success, message, log)
+    } catch (error: Exception) {
+        Result(false, error.message ?: "Could not start root shell.")
+    }
+}
+}MOBILE_INTERFACES; do
+                [ "${'$'}IFACE_NAME" = "${'$'}EXPECTED" ] && return 0
+              done
+              return 1
+            }
+
+            cleanup_stage() {
+              T="${'$'}1"
+              while "${'$'}T" -t filter -D OUTPUT -j "${'$'}STAGE" >/dev/null 2>&1; do :; done
+              "${'$'}T" -t filter -F "${'$'}STAGE" >/dev/null 2>&1 || true
+              "${'$'}T" -t filter -X "${'$'}STAGE" >/dev/null 2>&1 || true
+            }
+
+            cleanup_all() {
+              T="${'$'}1"
+              for C in "${'$'}STAGE" "${'$'}CHAIN"; do
+                while "${'$'}T" -t filter -D OUTPUT -j "${'$'}C" >/dev/null 2>&1; do :; done
+                "${'$'}T" -t filter -F "${'$'}C" >/dev/null 2>&1 || true
+                "${'$'}T" -t filter -X "${'$'}C" >/dev/null 2>&1 || true
+              done
+            }
+
+            prepare_stage() {
+              T="${'$'}1"
+              cleanup_stage "${'$'}T"
+              "${'$'}T" -t filter -N "${'$'}STAGE" || {
+                echo "Cannot create the temporary Lattice chain"
+                return 1
+              }
+
+              WIFI_COUNT=0
+              MOBILE_COUNT=0
+
+              for IFACE_PATH in /sys/class/net/*; do
+                [ -e "${'$'}IFACE_PATH" ] || continue
+                IFACE="${'$'}{IFACE_PATH##*/}"
+
+                if is_wifi_interface "${'$'}IFACE"; then
+                  WIFI_COUNT=$((WIFI_COUNT + 1))
+                  if [ "${'$'}WIFI_FLAG" = "1" ]; then
+                    if [ "${'$'}WIFI_GLOBAL" = "true" ]; then
+                      for UID in ${'$'}WIFI_EXCEPTIONS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j RETURN || return 1
+                      done
+                      "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner 10000-2147483647 -j DROP || return 1
+                    else
+                      for UID in ${'$'}WIFI_UIDS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j DROP || return 1
+                      done
+                    fi
+                  fi
+                elif is_mobile_interface "${'$'}IFACE"; then
+                  MOBILE_COUNT=$((MOBILE_COUNT + 1))
+                  if [ "${'$'}MOBILE_FLAG" = "1" ]; then
+                    if [ "${'$'}MOBILE_GLOBAL" = "true" ]; then
+                      for UID in ${'$'}MOBILE_EXCEPTIONS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j RETURN || return 1
+                      done
+                      "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner 10000-2147483647 -j DROP || return 1
+                    else
+                      for UID in ${'$'}MOBILE_UIDS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j DROP || return 1
+                      done
+                    fi
+                  fi
+                fi
+              done
+
+              if [ "${'$'}WIFI_FLAG" = "1" ] && [ "${'$'}WIFI_COUNT" -eq 0 ]; then
+                echo "No supported Wi-Fi interface found under /sys/class/net"
+                return 1
+              fi
+              if [ "${'$'}MOBILE_FLAG" = "1" ] && [ "${'$'}MOBILE_COUNT" -eq 0 ]; then
+                echo "No supported cellular interface found under /sys/class/net"
+                return 1
+              fi
+            }
+
+            promote_stage() {
+              T="${'$'}1"
+              # OUTPUT already jumps to LATTICE_STAGE. Keep that name stable;
+              # renaming it would leave OUTPUT targeting a missing chain.
+              while "${'$'}T" -t filter -D OUTPUT -j "${'$'}CHAIN" >/dev/null 2>&1; do :; done
+              "${'$'}T" -t filter -F "${'$'}CHAIN" >/dev/null 2>&1 || true
+              "${'$'}T" -t filter -X "${'$'}CHAIN" >/dev/null 2>&1 || true
+            }
+
+            echo "Detected Wi-Fi interfaces: $WIFI_INTERFACES; mobile interfaces: $MOBILE_INTERFACES"
+
+            if ! prepare_stage "${'$'}IPT"; then
+              cleanup_stage "${'$'}IPT"
+              cleanup_stage "${'$'}IP6T"
+              echo "Could not prepare IPv4 firewall rules"
+              exit 24
+            fi
+            if ! prepare_stage "${'$'}IP6T"; then
+              cleanup_stage "${'$'}IPT"
+              cleanup_stage "${'$'}IP6T"
+              echo "Could not prepare IPv6 firewall rules"
+              exit 25
+            fi
+
+            if ! "${'$'}IPT" -t filter -I OUTPUT 1 -j "${'$'}STAGE"; then
+              cleanup_stage "${'$'}IPT"
+              cleanup_stage "${'$'}IP6T"
+              echo "Could not activate IPv4 rules"
+              exit 26
+            fi
+            if ! "${'$'}IP6T" -t filter -I OUTPUT 1 -j "${'$'}STAGE"; then
+              cleanup_all "${'$'}IPT"
+              cleanup_all "${'$'}IP6T"
+              echo "Could not activate IPv6 rules"
+              exit 27
+            fi
+
+            if ! promote_stage "${'$'}IPT"; then
+              cleanup_all "${'$'}IPT"
+              cleanup_all "${'$'}IP6T"
+              echo "Could not switch IPv4 rules into place"
+              exit 28
+            fi
+            if ! promote_stage "${'$'}IP6T"; then
+              cleanup_all "${'$'}IPT"
+              cleanup_all "${'$'}IP6T"
+              echo "Could not switch IPv6 rules into place"
+              exit 29
+            fi
+
+            echo "Rules applied. Wi-Fi global: ${'$'}WIFI_GLOBAL; mobile global: ${'$'}MOBILE_GLOBAL; Wi-Fi UIDs: ${'$'}WIFI_UIDS; mobile UIDs: ${'$'}MOBILE_UIDS"
+        """.trimIndent()
+    }
+
+    private fun runAsRoot(script: String): Result = try {
+        val process = ProcessBuilder("su", "-c", script)
+            .redirectErrorStream(true)
+            .start()
+
+        val output = CompletableFuture.supplyAsync {
+            process.inputStream.bufferedReader().use { it.readText() }.trim()
+        }
+
+        if (!process.waitFor(35, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            process.waitFor(2, TimeUnit.SECONDS)
+            return Result(false, "Root command timed out.")
+        }
+
+        val log = runCatching { output.get(3, TimeUnit.SECONDS) }.getOrDefault("")
+        val success = process.exitValue() == 0
+        val message = if (success) {
+            "Root command completed."
+        } else {
+            log.lineSequence().lastOrNull { it.isNotBlank() } ?: "Root command failed."
+        }
+        Result(success, message, log)
+    } catch (error: Exception) {
+        Result(false, error.message ?: "Could not start root shell.")
+    }
+}
+}WIFI_INTERFACES; do
+                [ "${'$'}IFACE_NAME" = "${'$'}EXPECTED" ] && return 0
+              done
+              return 1
+            }
+
+            is_mobile_interface() {
+              IFACE_NAME="${'$'}1"
+              case "${'$'}IFACE_NAME" in
+                rmnet*|v4-rmnet*|v6-rmnet*|r_rmnet*|ccmni*|wwan*|pdp*|ccinet*) return 0 ;;
+              esac
+              for EXPECTED in $MOBILE_INTERFACES; do
+                [ "${'$'}IFACE_NAME" = "${'$'}EXPECTED" ] && return 0
+              done
+              return 1
+            }
+
+            cleanup_stage() {
+              T="${'$'}1"
+              while "${'$'}T" -t filter -D OUTPUT -j "${'$'}STAGE" >/dev/null 2>&1; do :; done
+              "${'$'}T" -t filter -F "${'$'}STAGE" >/dev/null 2>&1 || true
+              "${'$'}T" -t filter -X "${'$'}STAGE" >/dev/null 2>&1 || true
+            }
+
+            cleanup_all() {
+              T="${'$'}1"
+              for C in "${'$'}STAGE" "${'$'}CHAIN"; do
+                while "${'$'}T" -t filter -D OUTPUT -j "${'$'}C" >/dev/null 2>&1; do :; done
+                "${'$'}T" -t filter -F "${'$'}C" >/dev/null 2>&1 || true
+                "${'$'}T" -t filter -X "${'$'}C" >/dev/null 2>&1 || true
+              done
+            }
+
+            prepare_stage() {
+              T="${'$'}1"
+              cleanup_stage "${'$'}T"
+              "${'$'}T" -t filter -N "${'$'}STAGE" || {
+                echo "Cannot create the temporary Lattice chain"
+                return 1
+              }
+
+              WIFI_COUNT=0
+              MOBILE_COUNT=0
+
+              for IFACE_PATH in /sys/class/net/*; do
+                [ -e "${'$'}IFACE_PATH" ] || continue
+                IFACE="${'$'}{IFACE_PATH##*/}"
+
+                if is_wifi_interface "${'$'}IFACE"; then
+                  WIFI_COUNT=$((WIFI_COUNT + 1))
+                  if [ "${'$'}WIFI_FLAG" = "1" ]; then
+                    if [ "${'$'}WIFI_GLOBAL" = "true" ]; then
+                      for UID in ${'$'}WIFI_EXCEPTIONS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j RETURN || return 1
+                      done
+                      "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner 10000-2147483647 -j DROP || return 1
+                    else
+                      for UID in ${'$'}WIFI_UIDS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j DROP || return 1
+                      done
+                    fi
+                  fi
+                elif is_mobile_interface "${'$'}IFACE"; then
+                  MOBILE_COUNT=$((MOBILE_COUNT + 1))
+                  if [ "${'$'}MOBILE_FLAG" = "1" ]; then
+                    if [ "${'$'}MOBILE_GLOBAL" = "true" ]; then
+                      for UID in ${'$'}MOBILE_EXCEPTIONS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j RETURN || return 1
+                      done
+                      "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner 10000-2147483647 -j DROP || return 1
+                    else
+                      for UID in ${'$'}MOBILE_UIDS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j DROP || return 1
+                      done
+                    fi
+                  fi
+                fi
+              done
+
+              if [ "${'$'}WIFI_FLAG" = "1" ] && [ "${'$'}WIFI_COUNT" -eq 0 ]; then
+                echo "No supported Wi-Fi interface found under /sys/class/net"
+                return 1
+              fi
+              if [ "${'$'}MOBILE_FLAG" = "1" ] && [ "${'$'}MOBILE_COUNT" -eq 0 ]; then
+                echo "No supported cellular interface found under /sys/class/net"
+                return 1
+              fi
+            }
+
+            promote_stage() {
+              T="${'$'}1"
+              # OUTPUT already jumps to LATTICE_STAGE. Keep that name stable;
+              # renaming it would leave OUTPUT targeting a missing chain.
+              while "${'$'}T" -t filter -D OUTPUT -j "${'$'}CHAIN" >/dev/null 2>&1; do :; done
+              "${'$'}T" -t filter -F "${'$'}CHAIN" >/dev/null 2>&1 || true
+              "${'$'}T" -t filter -X "${'$'}CHAIN" >/dev/null 2>&1 || true
+            }
+
+            echo "Detected Wi-Fi interfaces: $WIFI_INTERFACES; mobile interfaces: $MOBILE_INTERFACES"
+
+            if ! prepare_stage "${'$'}IPT"; then
+              cleanup_stage "${'$'}IPT"
+              cleanup_stage "${'$'}IP6T"
+              echo "Could not prepare IPv4 firewall rules"
+              exit 24
+            fi
+            if ! prepare_stage "${'$'}IP6T"; then
+              cleanup_stage "${'$'}IPT"
+              cleanup_stage "${'$'}IP6T"
+              echo "Could not prepare IPv6 firewall rules"
+              exit 25
+            fi
+
+            if ! "${'$'}IPT" -t filter -I OUTPUT 1 -j "${'$'}STAGE"; then
+              cleanup_stage "${'$'}IPT"
+              cleanup_stage "${'$'}IP6T"
+              echo "Could not activate IPv4 rules"
+              exit 26
+            fi
+            if ! "${'$'}IP6T" -t filter -I OUTPUT 1 -j "${'$'}STAGE"; then
+              cleanup_all "${'$'}IPT"
+              cleanup_all "${'$'}IP6T"
+              echo "Could not activate IPv6 rules"
+              exit 27
+            fi
+
+            if ! promote_stage "${'$'}IPT"; then
+              cleanup_all "${'$'}IPT"
+              cleanup_all "${'$'}IP6T"
+              echo "Could not switch IPv4 rules into place"
+              exit 28
+            fi
+            if ! promote_stage "${'$'}IP6T"; then
+              cleanup_all "${'$'}IPT"
+              cleanup_all "${'$'}IP6T"
+              echo "Could not switch IPv6 rules into place"
+              exit 29
+            fi
+
+            echo "Rules applied. Wi-Fi global: ${'$'}WIFI_GLOBAL; mobile global: ${'$'}MOBILE_GLOBAL; Wi-Fi UIDs: ${'$'}WIFI_UIDS; mobile UIDs: ${'$'}MOBILE_UIDS"
+        """.trimIndent()
+    }
+
+    private fun runAsRoot(script: String): Result = try {
+        val process = ProcessBuilder("su", "-c", script)
+            .redirectErrorStream(true)
+            .start()
+
+        val output = CompletableFuture.supplyAsync {
+            process.inputStream.bufferedReader().use { it.readText() }.trim()
+        }
+
+        if (!process.waitFor(35, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            process.waitFor(2, TimeUnit.SECONDS)
+            return Result(false, "Root command timed out.")
+        }
+
+        val log = runCatching { output.get(3, TimeUnit.SECONDS) }.getOrDefault("")
+        val success = process.exitValue() == 0
+        val message = if (success) {
+            "Root command completed."
+        } else {
+            log.lineSequence().lastOrNull { it.isNotBlank() } ?: "Root command failed."
+        }
+        Result(success, message, log)
+    } catch (error: Exception) {
+        Result(false, error.message ?: "Could not start root shell.")
+    }
+}
+}WIFI_INTERFACES; mobile interfaces: ${'
+
+            if ! prepare_stage "${'$'}IPT"; then
+              cleanup_stage "${'$'}IPT"
+              cleanup_stage "${'$'}IP6T"
+              echo "Could not prepare IPv4 firewall rules"
+              exit 24
+            fi
+            if ! prepare_stage "${'$'}IP6T"; then
+              cleanup_stage "${'$'}IPT"
+              cleanup_stage "${'$'}IP6T"
+              echo "Could not prepare IPv6 firewall rules"
+              exit 25
+            fi
+
+            if ! "${'$'}IPT" -t filter -I OUTPUT 1 -j "${'$'}STAGE"; then
+              cleanup_stage "${'$'}IPT"
+              cleanup_stage "${'$'}IP6T"
+              echo "Could not activate IPv4 rules"
+              exit 26
+            fi
+            if ! "${'$'}IP6T" -t filter -I OUTPUT 1 -j "${'$'}STAGE"; then
+              cleanup_all "${'$'}IPT"
+              cleanup_all "${'$'}IP6T"
+              echo "Could not activate IPv6 rules"
+              exit 27
+            fi
+
+            if ! promote_stage "${'$'}IPT"; then
+              cleanup_all "${'$'}IPT"
+              cleanup_all "${'$'}IP6T"
+              echo "Could not switch IPv4 rules into place"
+              exit 28
+            fi
+            if ! promote_stage "${'$'}IP6T"; then
+              cleanup_all "${'$'}IPT"
+              cleanup_all "${'$'}IP6T"
+              echo "Could not switch IPv6 rules into place"
+              exit 29
+            fi
+
+            echo "Rules applied. Wi-Fi global: ${'$'}WIFI_GLOBAL; mobile global: ${'$'}MOBILE_GLOBAL; Wi-Fi UIDs: ${'$'}WIFI_UIDS; mobile UIDs: ${'$'}MOBILE_UIDS"
+        """.trimIndent()
+    }
+
+    private fun runAsRoot(script: String): Result = try {
+        val process = ProcessBuilder("su", "-c", script)
+            .redirectErrorStream(true)
+            .start()
+
+        val output = CompletableFuture.supplyAsync {
+            process.inputStream.bufferedReader().use { it.readText() }.trim()
+        }
+
+        if (!process.waitFor(35, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            process.waitFor(2, TimeUnit.SECONDS)
+            return Result(false, "Root command timed out.")
+        }
+
+        val log = runCatching { output.get(3, TimeUnit.SECONDS) }.getOrDefault("")
+        val success = process.exitValue() == 0
+        val message = if (success) {
+            "Root command completed."
+        } else {
+            log.lineSequence().lastOrNull { it.isNotBlank() } ?: "Root command failed."
+        }
+        Result(success, message, log)
+    } catch (error: Exception) {
+        Result(false, error.message ?: "Could not start root shell.")
+    }
+}
+}WIFI_INTERFACES; do
+                [ "${'$'}IFACE_NAME" = "${'$'}EXPECTED" ] && return 0
+              done
+              return 1
+            }
+
+            is_mobile_interface() {
+              IFACE_NAME="${'$'}1"
+              case "${'$'}IFACE_NAME" in
+                rmnet*|v4-rmnet*|v6-rmnet*|r_rmnet*|ccmni*|wwan*|pdp*|ccinet*) return 0 ;;
+              esac
+              for EXPECTED in $MOBILE_INTERFACES; do
+                [ "${'$'}IFACE_NAME" = "${'$'}EXPECTED" ] && return 0
+              done
+              return 1
+            }
+
+            cleanup_stage() {
+              T="${'$'}1"
+              while "${'$'}T" -t filter -D OUTPUT -j "${'$'}STAGE" >/dev/null 2>&1; do :; done
+              "${'$'}T" -t filter -F "${'$'}STAGE" >/dev/null 2>&1 || true
+              "${'$'}T" -t filter -X "${'$'}STAGE" >/dev/null 2>&1 || true
+            }
+
+            cleanup_all() {
+              T="${'$'}1"
+              for C in "${'$'}STAGE" "${'$'}CHAIN"; do
+                while "${'$'}T" -t filter -D OUTPUT -j "${'$'}C" >/dev/null 2>&1; do :; done
+                "${'$'}T" -t filter -F "${'$'}C" >/dev/null 2>&1 || true
+                "${'$'}T" -t filter -X "${'$'}C" >/dev/null 2>&1 || true
+              done
+            }
+
+            prepare_stage() {
+              T="${'$'}1"
+              cleanup_stage "${'$'}T"
+              "${'$'}T" -t filter -N "${'$'}STAGE" || {
+                echo "Cannot create the temporary Lattice chain"
+                return 1
+              }
+
+              WIFI_COUNT=0
+              MOBILE_COUNT=0
+
+              for IFACE_PATH in /sys/class/net/*; do
+                [ -e "${'$'}IFACE_PATH" ] || continue
+                IFACE="${'$'}{IFACE_PATH##*/}"
+
+                if is_wifi_interface "${'$'}IFACE"; then
+                  WIFI_COUNT=$((WIFI_COUNT + 1))
+                  if [ "${'$'}WIFI_FLAG" = "1" ]; then
+                    if [ "${'$'}WIFI_GLOBAL" = "true" ]; then
+                      for UID in ${'$'}WIFI_EXCEPTIONS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j RETURN || return 1
+                      done
+                      "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner 10000-2147483647 -j DROP || return 1
+                    else
+                      for UID in ${'$'}WIFI_UIDS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j DROP || return 1
+                      done
+                    fi
+                  fi
+                elif is_mobile_interface "${'$'}IFACE"; then
+                  MOBILE_COUNT=$((MOBILE_COUNT + 1))
+                  if [ "${'$'}MOBILE_FLAG" = "1" ]; then
+                    if [ "${'$'}MOBILE_GLOBAL" = "true" ]; then
+                      for UID in ${'$'}MOBILE_EXCEPTIONS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j RETURN || return 1
+                      done
+                      "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner 10000-2147483647 -j DROP || return 1
+                    else
+                      for UID in ${'$'}MOBILE_UIDS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j DROP || return 1
+                      done
+                    fi
+                  fi
+                fi
+              done
+
+              if [ "${'$'}WIFI_FLAG" = "1" ] && [ "${'$'}WIFI_COUNT" -eq 0 ]; then
+                echo "No supported Wi-Fi interface found under /sys/class/net"
+                return 1
+              fi
+              if [ "${'$'}MOBILE_FLAG" = "1" ] && [ "${'$'}MOBILE_COUNT" -eq 0 ]; then
+                echo "No supported cellular interface found under /sys/class/net"
+                return 1
+              fi
+            }
+
+            promote_stage() {
+              T="${'$'}1"
+              # OUTPUT already jumps to LATTICE_STAGE. Keep that name stable;
+              # renaming it would leave OUTPUT targeting a missing chain.
+              while "${'$'}T" -t filter -D OUTPUT -j "${'$'}CHAIN" >/dev/null 2>&1; do :; done
+              "${'$'}T" -t filter -F "${'$'}CHAIN" >/dev/null 2>&1 || true
+              "${'$'}T" -t filter -X "${'$'}CHAIN" >/dev/null 2>&1 || true
+            }
+
+            echo "Detected Wi-Fi interfaces: $WIFI_INTERFACES; mobile interfaces: $MOBILE_INTERFACES"
+
+            if ! prepare_stage "${'$'}IPT"; then
+              cleanup_stage "${'$'}IPT"
+              cleanup_stage "${'$'}IP6T"
+              echo "Could not prepare IPv4 firewall rules"
+              exit 24
+            fi
+            if ! prepare_stage "${'$'}IP6T"; then
+              cleanup_stage "${'$'}IPT"
+              cleanup_stage "${'$'}IP6T"
+              echo "Could not prepare IPv6 firewall rules"
+              exit 25
+            fi
+
+            if ! "${'$'}IPT" -t filter -I OUTPUT 1 -j "${'$'}STAGE"; then
+              cleanup_stage "${'$'}IPT"
+              cleanup_stage "${'$'}IP6T"
+              echo "Could not activate IPv4 rules"
+              exit 26
+            fi
+            if ! "${'$'}IP6T" -t filter -I OUTPUT 1 -j "${'$'}STAGE"; then
+              cleanup_all "${'$'}IPT"
+              cleanup_all "${'$'}IP6T"
+              echo "Could not activate IPv6 rules"
+              exit 27
+            fi
+
+            if ! promote_stage "${'$'}IPT"; then
+              cleanup_all "${'$'}IPT"
+              cleanup_all "${'$'}IP6T"
+              echo "Could not switch IPv4 rules into place"
+              exit 28
+            fi
+            if ! promote_stage "${'$'}IP6T"; then
+              cleanup_all "${'$'}IPT"
+              cleanup_all "${'$'}IP6T"
+              echo "Could not switch IPv6 rules into place"
+              exit 29
+            fi
+
+            echo "Rules applied. Wi-Fi global: ${'$'}WIFI_GLOBAL; mobile global: ${'$'}MOBILE_GLOBAL; Wi-Fi UIDs: ${'$'}WIFI_UIDS; mobile UIDs: ${'$'}MOBILE_UIDS"
+        """.trimIndent()
+    }
+
+    private fun runAsRoot(script: String): Result = try {
+        val process = ProcessBuilder("su", "-c", script)
+            .redirectErrorStream(true)
+            .start()
+
+        val output = CompletableFuture.supplyAsync {
+            process.inputStream.bufferedReader().use { it.readText() }.trim()
+        }
+
+        if (!process.waitFor(35, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            process.waitFor(2, TimeUnit.SECONDS)
+            return Result(false, "Root command timed out.")
+        }
+
+        val log = runCatching { output.get(3, TimeUnit.SECONDS) }.getOrDefault("")
+        val success = process.exitValue() == 0
+        val message = if (success) {
+            "Root command completed."
+        } else {
+            log.lineSequence().lastOrNull { it.isNotBlank() } ?: "Root command failed."
+        }
+        Result(success, message, log)
+    } catch (error: Exception) {
+        Result(false, error.message ?: "Could not start root shell.")
+    }
+}
+}MOBILE_INTERFACES; do
+                [ "${'$'}IFACE_NAME" = "${'$'}EXPECTED" ] && return 0
+              done
+              return 1
+            }
+
+            cleanup_stage() {
+              T="${'$'}1"
+              while "${'$'}T" -t filter -D OUTPUT -j "${'$'}STAGE" >/dev/null 2>&1; do :; done
+              "${'$'}T" -t filter -F "${'$'}STAGE" >/dev/null 2>&1 || true
+              "${'$'}T" -t filter -X "${'$'}STAGE" >/dev/null 2>&1 || true
+            }
+
+            cleanup_all() {
+              T="${'$'}1"
+              for C in "${'$'}STAGE" "${'$'}CHAIN"; do
+                while "${'$'}T" -t filter -D OUTPUT -j "${'$'}C" >/dev/null 2>&1; do :; done
+                "${'$'}T" -t filter -F "${'$'}C" >/dev/null 2>&1 || true
+                "${'$'}T" -t filter -X "${'$'}C" >/dev/null 2>&1 || true
+              done
+            }
+
+            prepare_stage() {
+              T="${'$'}1"
+              cleanup_stage "${'$'}T"
+              "${'$'}T" -t filter -N "${'$'}STAGE" || {
+                echo "Cannot create the temporary Lattice chain"
+                return 1
+              }
+
+              WIFI_COUNT=0
+              MOBILE_COUNT=0
+
+              for IFACE_PATH in /sys/class/net/*; do
+                [ -e "${'$'}IFACE_PATH" ] || continue
+                IFACE="${'$'}{IFACE_PATH##*/}"
+
+                if is_wifi_interface "${'$'}IFACE"; then
+                  WIFI_COUNT=$((WIFI_COUNT + 1))
+                  if [ "${'$'}WIFI_FLAG" = "1" ]; then
+                    if [ "${'$'}WIFI_GLOBAL" = "true" ]; then
+                      for UID in ${'$'}WIFI_EXCEPTIONS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j RETURN || return 1
+                      done
+                      "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner 10000-2147483647 -j DROP || return 1
+                    else
+                      for UID in ${'$'}WIFI_UIDS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j DROP || return 1
+                      done
+                    fi
+                  fi
+                elif is_mobile_interface "${'$'}IFACE"; then
+                  MOBILE_COUNT=$((MOBILE_COUNT + 1))
+                  if [ "${'$'}MOBILE_FLAG" = "1" ]; then
+                    if [ "${'$'}MOBILE_GLOBAL" = "true" ]; then
+                      for UID in ${'$'}MOBILE_EXCEPTIONS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j RETURN || return 1
+                      done
+                      "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner 10000-2147483647 -j DROP || return 1
+                    else
+                      for UID in ${'$'}MOBILE_UIDS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j DROP || return 1
+                      done
+                    fi
+                  fi
+                fi
+              done
+
+              if [ "${'$'}WIFI_FLAG" = "1" ] && [ "${'$'}WIFI_COUNT" -eq 0 ]; then
+                echo "No supported Wi-Fi interface found under /sys/class/net"
+                return 1
+              fi
+              if [ "${'$'}MOBILE_FLAG" = "1" ] && [ "${'$'}MOBILE_COUNT" -eq 0 ]; then
+                echo "No supported cellular interface found under /sys/class/net"
+                return 1
+              fi
+            }
+
+            promote_stage() {
+              T="${'$'}1"
+              # OUTPUT already jumps to LATTICE_STAGE. Keep that name stable;
+              # renaming it would leave OUTPUT targeting a missing chain.
+              while "${'$'}T" -t filter -D OUTPUT -j "${'$'}CHAIN" >/dev/null 2>&1; do :; done
+              "${'$'}T" -t filter -F "${'$'}CHAIN" >/dev/null 2>&1 || true
+              "${'$'}T" -t filter -X "${'$'}CHAIN" >/dev/null 2>&1 || true
+            }
+
+            echo "Detected Wi-Fi interfaces: $WIFI_INTERFACES; mobile interfaces: $MOBILE_INTERFACES"
+
+            if ! prepare_stage "${'$'}IPT"; then
+              cleanup_stage "${'$'}IPT"
+              cleanup_stage "${'$'}IP6T"
+              echo "Could not prepare IPv4 firewall rules"
+              exit 24
+            fi
+            if ! prepare_stage "${'$'}IP6T"; then
+              cleanup_stage "${'$'}IPT"
+              cleanup_stage "${'$'}IP6T"
+              echo "Could not prepare IPv6 firewall rules"
+              exit 25
+            fi
+
+            if ! "${'$'}IPT" -t filter -I OUTPUT 1 -j "${'$'}STAGE"; then
+              cleanup_stage "${'$'}IPT"
+              cleanup_stage "${'$'}IP6T"
+              echo "Could not activate IPv4 rules"
+              exit 26
+            fi
+            if ! "${'$'}IP6T" -t filter -I OUTPUT 1 -j "${'$'}STAGE"; then
+              cleanup_all "${'$'}IPT"
+              cleanup_all "${'$'}IP6T"
+              echo "Could not activate IPv6 rules"
+              exit 27
+            fi
+
+            if ! promote_stage "${'$'}IPT"; then
+              cleanup_all "${'$'}IPT"
+              cleanup_all "${'$'}IP6T"
+              echo "Could not switch IPv4 rules into place"
+              exit 28
+            fi
+            if ! promote_stage "${'$'}IP6T"; then
+              cleanup_all "${'$'}IPT"
+              cleanup_all "${'$'}IP6T"
+              echo "Could not switch IPv6 rules into place"
+              exit 29
+            fi
+
+            echo "Rules applied. Wi-Fi global: ${'$'}WIFI_GLOBAL; mobile global: ${'$'}MOBILE_GLOBAL; Wi-Fi UIDs: ${'$'}WIFI_UIDS; mobile UIDs: ${'$'}MOBILE_UIDS"
+        """.trimIndent()
+    }
+
+    private fun runAsRoot(script: String): Result = try {
+        val process = ProcessBuilder("su", "-c", script)
+            .redirectErrorStream(true)
+            .start()
+
+        val output = CompletableFuture.supplyAsync {
+            process.inputStream.bufferedReader().use { it.readText() }.trim()
+        }
+
+        if (!process.waitFor(35, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            process.waitFor(2, TimeUnit.SECONDS)
+            return Result(false, "Root command timed out.")
+        }
+
+        val log = runCatching { output.get(3, TimeUnit.SECONDS) }.getOrDefault("")
+        val success = process.exitValue() == 0
+        val message = if (success) {
+            "Root command completed."
+        } else {
+            log.lineSequence().lastOrNull { it.isNotBlank() } ?: "Root command failed."
+        }
+        Result(success, message, log)
+    } catch (error: Exception) {
+        Result(false, error.message ?: "Could not start root shell.")
+    }
+}
+}WIFI_INTERFACES; do
+                [ "${'$'}IFACE_NAME" = "${'$'}EXPECTED" ] && return 0
+              done
+              return 1
+            }
+
+            is_mobile_interface() {
+              IFACE_NAME="${'$'}1"
+              case "${'$'}IFACE_NAME" in
+                rmnet*|v4-rmnet*|v6-rmnet*|r_rmnet*|ccmni*|wwan*|pdp*|ccinet*) return 0 ;;
+              esac
+              for EXPECTED in $MOBILE_INTERFACES; do
+                [ "${'$'}IFACE_NAME" = "${'$'}EXPECTED" ] && return 0
+              done
+              return 1
+            }
+
+            cleanup_stage() {
+              T="${'$'}1"
+              while "${'$'}T" -t filter -D OUTPUT -j "${'$'}STAGE" >/dev/null 2>&1; do :; done
+              "${'$'}T" -t filter -F "${'$'}STAGE" >/dev/null 2>&1 || true
+              "${'$'}T" -t filter -X "${'$'}STAGE" >/dev/null 2>&1 || true
+            }
+
+            cleanup_all() {
+              T="${'$'}1"
+              for C in "${'$'}STAGE" "${'$'}CHAIN"; do
+                while "${'$'}T" -t filter -D OUTPUT -j "${'$'}C" >/dev/null 2>&1; do :; done
+                "${'$'}T" -t filter -F "${'$'}C" >/dev/null 2>&1 || true
+                "${'$'}T" -t filter -X "${'$'}C" >/dev/null 2>&1 || true
+              done
+            }
+
+            prepare_stage() {
+              T="${'$'}1"
+              cleanup_stage "${'$'}T"
+              "${'$'}T" -t filter -N "${'$'}STAGE" || {
+                echo "Cannot create the temporary Lattice chain"
+                return 1
+              }
+
+              WIFI_COUNT=0
+              MOBILE_COUNT=0
+
+              for IFACE_PATH in /sys/class/net/*; do
+                [ -e "${'$'}IFACE_PATH" ] || continue
+                IFACE="${'$'}{IFACE_PATH##*/}"
+
+                if is_wifi_interface "${'$'}IFACE"; then
+                  WIFI_COUNT=$((WIFI_COUNT + 1))
+                  if [ "${'$'}WIFI_FLAG" = "1" ]; then
+                    if [ "${'$'}WIFI_GLOBAL" = "true" ]; then
+                      for UID in ${'$'}WIFI_EXCEPTIONS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j RETURN || return 1
+                      done
+                      "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner 10000-2147483647 -j DROP || return 1
+                    else
+                      for UID in ${'$'}WIFI_UIDS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j DROP || return 1
+                      done
+                    fi
+                  fi
+                elif is_mobile_interface "${'$'}IFACE"; then
+                  MOBILE_COUNT=$((MOBILE_COUNT + 1))
+                  if [ "${'$'}MOBILE_FLAG" = "1" ]; then
+                    if [ "${'$'}MOBILE_GLOBAL" = "true" ]; then
+                      for UID in ${'$'}MOBILE_EXCEPTIONS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j RETURN || return 1
+                      done
+                      "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner 10000-2147483647 -j DROP || return 1
+                    else
+                      for UID in ${'$'}MOBILE_UIDS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j DROP || return 1
+                      done
+                    fi
+                  fi
+                fi
+              done
+
+              if [ "${'$'}WIFI_FLAG" = "1" ] && [ "${'$'}WIFI_COUNT" -eq 0 ]; then
+                echo "No supported Wi-Fi interface found under /sys/class/net"
+                return 1
+              fi
+              if [ "${'$'}MOBILE_FLAG" = "1" ] && [ "${'$'}MOBILE_COUNT" -eq 0 ]; then
+                echo "No supported cellular interface found under /sys/class/net"
+                return 1
+              fi
+            }
+
+            promote_stage() {
+              T="${'$'}1"
+              # OUTPUT already jumps to LATTICE_STAGE. Keep that name stable;
+              # renaming it would leave OUTPUT targeting a missing chain.
+              while "${'$'}T" -t filter -D OUTPUT -j "${'$'}CHAIN" >/dev/null 2>&1; do :; done
+              "${'$'}T" -t filter -F "${'$'}CHAIN" >/dev/null 2>&1 || true
+              "${'$'}T" -t filter -X "${'$'}CHAIN" >/dev/null 2>&1 || true
+            }
+
+            echo "Detected Wi-Fi interfaces: $WIFI_INTERFACES; mobile interfaces: $MOBILE_INTERFACES"
+
+            if ! prepare_stage "${'$'}IPT"; then
+              cleanup_stage "${'$'}IPT"
+              cleanup_stage "${'$'}IP6T"
+              echo "Could not prepare IPv4 firewall rules"
+              exit 24
+            fi
+            if ! prepare_stage "${'$'}IP6T"; then
+              cleanup_stage "${'$'}IPT"
+              cleanup_stage "${'$'}IP6T"
+              echo "Could not prepare IPv6 firewall rules"
+              exit 25
+            fi
+
+            if ! "${'$'}IPT" -t filter -I OUTPUT 1 -j "${'$'}STAGE"; then
+              cleanup_stage "${'$'}IPT"
+              cleanup_stage "${'$'}IP6T"
+              echo "Could not activate IPv4 rules"
+              exit 26
+            fi
+            if ! "${'$'}IP6T" -t filter -I OUTPUT 1 -j "${'$'}STAGE"; then
+              cleanup_all "${'$'}IPT"
+              cleanup_all "${'$'}IP6T"
+              echo "Could not activate IPv6 rules"
+              exit 27
+            fi
+
+            if ! promote_stage "${'$'}IPT"; then
+              cleanup_all "${'$'}IPT"
+              cleanup_all "${'$'}IP6T"
+              echo "Could not switch IPv4 rules into place"
+              exit 28
+            fi
+            if ! promote_stage "${'$'}IP6T"; then
+              cleanup_all "${'$'}IPT"
+              cleanup_all "${'$'}IP6T"
+              echo "Could not switch IPv6 rules into place"
+              exit 29
+            fi
+
+            echo "Rules applied. Wi-Fi global: ${'$'}WIFI_GLOBAL; mobile global: ${'$'}MOBILE_GLOBAL; Wi-Fi UIDs: ${'$'}WIFI_UIDS; mobile UIDs: ${'$'}MOBILE_UIDS"
+        """.trimIndent()
+    }
+
+    private fun runAsRoot(script: String): Result = try {
+        val process = ProcessBuilder("su", "-c", script)
+            .redirectErrorStream(true)
+            .start()
+
+        val output = CompletableFuture.supplyAsync {
+            process.inputStream.bufferedReader().use { it.readText() }.trim()
+        }
+
+        if (!process.waitFor(35, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            process.waitFor(2, TimeUnit.SECONDS)
+            return Result(false, "Root command timed out.")
+        }
+
+        val log = runCatching { output.get(3, TimeUnit.SECONDS) }.getOrDefault("")
+        val success = process.exitValue() == 0
+        val message = if (success) {
+            "Root command completed."
+        } else {
+            log.lineSequence().lastOrNull { it.isNotBlank() } ?: "Root command failed."
+        }
+        Result(success, message, log)
+    } catch (error: Exception) {
+        Result(false, error.message ?: "Could not start root shell.")
+    }
+}
+}MOBILE_INTERFACES"
+
+            if ! prepare_stage "${'$'}IPT"; then
+              cleanup_stage "${'$'}IPT"
+              cleanup_stage "${'$'}IP6T"
+              echo "Could not prepare IPv4 firewall rules"
+              exit 24
+            fi
+            if ! prepare_stage "${'$'}IP6T"; then
+              cleanup_stage "${'$'}IPT"
+              cleanup_stage "${'$'}IP6T"
+              echo "Could not prepare IPv6 firewall rules"
+              exit 25
+            fi
+
+            if ! "${'$'}IPT" -t filter -I OUTPUT 1 -j "${'$'}STAGE"; then
+              cleanup_stage "${'$'}IPT"
+              cleanup_stage "${'$'}IP6T"
+              echo "Could not activate IPv4 rules"
+              exit 26
+            fi
+            if ! "${'$'}IP6T" -t filter -I OUTPUT 1 -j "${'$'}STAGE"; then
+              cleanup_all "${'$'}IPT"
+              cleanup_all "${'$'}IP6T"
+              echo "Could not activate IPv6 rules"
+              exit 27
+            fi
+
+            if ! promote_stage "${'$'}IPT"; then
+              cleanup_all "${'$'}IPT"
+              cleanup_all "${'$'}IP6T"
+              echo "Could not switch IPv4 rules into place"
+              exit 28
+            fi
+            if ! promote_stage "${'$'}IP6T"; then
+              cleanup_all "${'$'}IPT"
+              cleanup_all "${'$'}IP6T"
+              echo "Could not switch IPv6 rules into place"
+              exit 29
+            fi
+
+            echo "Rules applied. Wi-Fi global: ${'$'}WIFI_GLOBAL; mobile global: ${'$'}MOBILE_GLOBAL; Wi-Fi UIDs: ${'$'}WIFI_UIDS; mobile UIDs: ${'$'}MOBILE_UIDS"
+        """.trimIndent()
+    }
+
+    private fun runAsRoot(script: String): Result = try {
+        val process = ProcessBuilder("su", "-c", script)
+            .redirectErrorStream(true)
+            .start()
+
+        val output = CompletableFuture.supplyAsync {
+            process.inputStream.bufferedReader().use { it.readText() }.trim()
+        }
+
+        if (!process.waitFor(35, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            process.waitFor(2, TimeUnit.SECONDS)
+            return Result(false, "Root command timed out.")
+        }
+
+        val log = runCatching { output.get(3, TimeUnit.SECONDS) }.getOrDefault("")
+        val success = process.exitValue() == 0
+        val message = if (success) {
+            "Root command completed."
+        } else {
+            log.lineSequence().lastOrNull { it.isNotBlank() } ?: "Root command failed."
+        }
+        Result(success, message, log)
+    } catch (error: Exception) {
+        Result(false, error.message ?: "Could not start root shell.")
+    }
+}
+}WIFI_INTERFACES; do
+                [ "${'$'}IFACE_NAME" = "${'$'}EXPECTED" ] && return 0
+              done
+              return 1
+            }
+
+            is_mobile_interface() {
+              IFACE_NAME="${'$'}1"
+              case "${'$'}IFACE_NAME" in
+                rmnet*|v4-rmnet*|v6-rmnet*|r_rmnet*|ccmni*|wwan*|pdp*|ccinet*) return 0 ;;
+              esac
+              for EXPECTED in $MOBILE_INTERFACES; do
+                [ "${'$'}IFACE_NAME" = "${'$'}EXPECTED" ] && return 0
+              done
+              return 1
+            }
+
+            cleanup_stage() {
+              T="${'$'}1"
+              while "${'$'}T" -t filter -D OUTPUT -j "${'$'}STAGE" >/dev/null 2>&1; do :; done
+              "${'$'}T" -t filter -F "${'$'}STAGE" >/dev/null 2>&1 || true
+              "${'$'}T" -t filter -X "${'$'}STAGE" >/dev/null 2>&1 || true
+            }
+
+            cleanup_all() {
+              T="${'$'}1"
+              for C in "${'$'}STAGE" "${'$'}CHAIN"; do
+                while "${'$'}T" -t filter -D OUTPUT -j "${'$'}C" >/dev/null 2>&1; do :; done
+                "${'$'}T" -t filter -F "${'$'}C" >/dev/null 2>&1 || true
+                "${'$'}T" -t filter -X "${'$'}C" >/dev/null 2>&1 || true
+              done
+            }
+
+            prepare_stage() {
+              T="${'$'}1"
+              cleanup_stage "${'$'}T"
+              "${'$'}T" -t filter -N "${'$'}STAGE" || {
+                echo "Cannot create the temporary Lattice chain"
+                return 1
+              }
+
+              WIFI_COUNT=0
+              MOBILE_COUNT=0
+
+              for IFACE_PATH in /sys/class/net/*; do
+                [ -e "${'$'}IFACE_PATH" ] || continue
+                IFACE="${'$'}{IFACE_PATH##*/}"
+
+                if is_wifi_interface "${'$'}IFACE"; then
+                  WIFI_COUNT=$((WIFI_COUNT + 1))
+                  if [ "${'$'}WIFI_FLAG" = "1" ]; then
+                    if [ "${'$'}WIFI_GLOBAL" = "true" ]; then
+                      for UID in ${'$'}WIFI_EXCEPTIONS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j RETURN || return 1
+                      done
+                      "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner 10000-2147483647 -j DROP || return 1
+                    else
+                      for UID in ${'$'}WIFI_UIDS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j DROP || return 1
+                      done
+                    fi
+                  fi
+                elif is_mobile_interface "${'$'}IFACE"; then
+                  MOBILE_COUNT=$((MOBILE_COUNT + 1))
+                  if [ "${'$'}MOBILE_FLAG" = "1" ]; then
+                    if [ "${'$'}MOBILE_GLOBAL" = "true" ]; then
+                      for UID in ${'$'}MOBILE_EXCEPTIONS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j RETURN || return 1
+                      done
+                      "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner 10000-2147483647 -j DROP || return 1
+                    else
+                      for UID in ${'$'}MOBILE_UIDS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j DROP || return 1
+                      done
+                    fi
+                  fi
+                fi
+              done
+
+              if [ "${'$'}WIFI_FLAG" = "1" ] && [ "${'$'}WIFI_COUNT" -eq 0 ]; then
+                echo "No supported Wi-Fi interface found under /sys/class/net"
+                return 1
+              fi
+              if [ "${'$'}MOBILE_FLAG" = "1" ] && [ "${'$'}MOBILE_COUNT" -eq 0 ]; then
+                echo "No supported cellular interface found under /sys/class/net"
+                return 1
+              fi
+            }
+
+            promote_stage() {
+              T="${'$'}1"
+              # OUTPUT already jumps to LATTICE_STAGE. Keep that name stable;
+              # renaming it would leave OUTPUT targeting a missing chain.
+              while "${'$'}T" -t filter -D OUTPUT -j "${'$'}CHAIN" >/dev/null 2>&1; do :; done
+              "${'$'}T" -t filter -F "${'$'}CHAIN" >/dev/null 2>&1 || true
+              "${'$'}T" -t filter -X "${'$'}CHAIN" >/dev/null 2>&1 || true
+            }
+
+            echo "Detected Wi-Fi interfaces: $WIFI_INTERFACES; mobile interfaces: $MOBILE_INTERFACES"
+
+            if ! prepare_stage "${'$'}IPT"; then
+              cleanup_stage "${'$'}IPT"
+              cleanup_stage "${'$'}IP6T"
+              echo "Could not prepare IPv4 firewall rules"
+              exit 24
+            fi
+            if ! prepare_stage "${'$'}IP6T"; then
+              cleanup_stage "${'$'}IPT"
+              cleanup_stage "${'$'}IP6T"
+              echo "Could not prepare IPv6 firewall rules"
+              exit 25
+            fi
+
+            if ! "${'$'}IPT" -t filter -I OUTPUT 1 -j "${'$'}STAGE"; then
+              cleanup_stage "${'$'}IPT"
+              cleanup_stage "${'$'}IP6T"
+              echo "Could not activate IPv4 rules"
+              exit 26
+            fi
+            if ! "${'$'}IP6T" -t filter -I OUTPUT 1 -j "${'$'}STAGE"; then
+              cleanup_all "${'$'}IPT"
+              cleanup_all "${'$'}IP6T"
+              echo "Could not activate IPv6 rules"
+              exit 27
+            fi
+
+            if ! promote_stage "${'$'}IPT"; then
+              cleanup_all "${'$'}IPT"
+              cleanup_all "${'$'}IP6T"
+              echo "Could not switch IPv4 rules into place"
+              exit 28
+            fi
+            if ! promote_stage "${'$'}IP6T"; then
+              cleanup_all "${'$'}IPT"
+              cleanup_all "${'$'}IP6T"
+              echo "Could not switch IPv6 rules into place"
+              exit 29
+            fi
+
+            echo "Rules applied. Wi-Fi global: ${'$'}WIFI_GLOBAL; mobile global: ${'$'}MOBILE_GLOBAL; Wi-Fi UIDs: ${'$'}WIFI_UIDS; mobile UIDs: ${'$'}MOBILE_UIDS"
+        """.trimIndent()
+    }
+
+    private fun runAsRoot(script: String): Result = try {
+        val process = ProcessBuilder("su", "-c", script)
+            .redirectErrorStream(true)
+            .start()
+
+        val output = CompletableFuture.supplyAsync {
+            process.inputStream.bufferedReader().use { it.readText() }.trim()
+        }
+
+        if (!process.waitFor(35, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            process.waitFor(2, TimeUnit.SECONDS)
+            return Result(false, "Root command timed out.")
+        }
+
+        val log = runCatching { output.get(3, TimeUnit.SECONDS) }.getOrDefault("")
+        val success = process.exitValue() == 0
+        val message = if (success) {
+            "Root command completed."
+        } else {
+            log.lineSequence().lastOrNull { it.isNotBlank() } ?: "Root command failed."
+        }
+        Result(success, message, log)
+    } catch (error: Exception) {
+        Result(false, error.message ?: "Could not start root shell.")
+    }
+}
+}MOBILE_INTERFACES; do
+                [ "${'$'}IFACE_NAME" = "${'$'}EXPECTED" ] && return 0
+              done
+              return 1
+            }
+
+            cleanup_stage() {
+              T="${'$'}1"
+              while "${'$'}T" -t filter -D OUTPUT -j "${'$'}STAGE" >/dev/null 2>&1; do :; done
+              "${'$'}T" -t filter -F "${'$'}STAGE" >/dev/null 2>&1 || true
+              "${'$'}T" -t filter -X "${'$'}STAGE" >/dev/null 2>&1 || true
+            }
+
+            cleanup_all() {
+              T="${'$'}1"
+              for C in "${'$'}STAGE" "${'$'}CHAIN"; do
+                while "${'$'}T" -t filter -D OUTPUT -j "${'$'}C" >/dev/null 2>&1; do :; done
+                "${'$'}T" -t filter -F "${'$'}C" >/dev/null 2>&1 || true
+                "${'$'}T" -t filter -X "${'$'}C" >/dev/null 2>&1 || true
+              done
+            }
+
+            prepare_stage() {
+              T="${'$'}1"
+              cleanup_stage "${'$'}T"
+              "${'$'}T" -t filter -N "${'$'}STAGE" || {
+                echo "Cannot create the temporary Lattice chain"
+                return 1
+              }
+
+              WIFI_COUNT=0
+              MOBILE_COUNT=0
+
+              for IFACE_PATH in /sys/class/net/*; do
+                [ -e "${'$'}IFACE_PATH" ] || continue
+                IFACE="${'$'}{IFACE_PATH##*/}"
+
+                if is_wifi_interface "${'$'}IFACE"; then
+                  WIFI_COUNT=$((WIFI_COUNT + 1))
+                  if [ "${'$'}WIFI_FLAG" = "1" ]; then
+                    if [ "${'$'}WIFI_GLOBAL" = "true" ]; then
+                      for UID in ${'$'}WIFI_EXCEPTIONS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j RETURN || return 1
+                      done
+                      "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner 10000-2147483647 -j DROP || return 1
+                    else
+                      for UID in ${'$'}WIFI_UIDS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j DROP || return 1
+                      done
+                    fi
+                  fi
+                elif is_mobile_interface "${'$'}IFACE"; then
+                  MOBILE_COUNT=$((MOBILE_COUNT + 1))
+                  if [ "${'$'}MOBILE_FLAG" = "1" ]; then
+                    if [ "${'$'}MOBILE_GLOBAL" = "true" ]; then
+                      for UID in ${'$'}MOBILE_EXCEPTIONS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j RETURN || return 1
+                      done
+                      "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner 10000-2147483647 -j DROP || return 1
+                    else
+                      for UID in ${'$'}MOBILE_UIDS; do
+                        "${'$'}T" -t filter -A "${'$'}STAGE" -o "${'$'}IFACE" -m owner --uid-owner "${'$'}UID" -j DROP || return 1
+                      done
+                    fi
+                  fi
+                fi
+              done
+
+              if [ "${'$'}WIFI_FLAG" = "1" ] && [ "${'$'}WIFI_COUNT" -eq 0 ]; then
+                echo "No supported Wi-Fi interface found under /sys/class/net"
+                return 1
+              fi
+              if [ "${'$'}MOBILE_FLAG" = "1" ] && [ "${'$'}MOBILE_COUNT" -eq 0 ]; then
+                echo "No supported cellular interface found under /sys/class/net"
+                return 1
+              fi
+            }
+
+            promote_stage() {
+              T="${'$'}1"
+              # OUTPUT already jumps to LATTICE_STAGE. Keep that name stable;
+              # renaming it would leave OUTPUT targeting a missing chain.
+              while "${'$'}T" -t filter -D OUTPUT -j "${'$'}CHAIN" >/dev/null 2>&1; do :; done
+              "${'$'}T" -t filter -F "${'$'}CHAIN" >/dev/null 2>&1 || true
+              "${'$'}T" -t filter -X "${'$'}CHAIN" >/dev/null 2>&1 || true
+            }
+
+            echo "Detected Wi-Fi interfaces: $WIFI_INTERFACES; mobile interfaces: $MOBILE_INTERFACES"
+
+            if ! prepare_stage "${'$'}IPT"; then
+              cleanup_stage "${'$'}IPT"
+              cleanup_stage "${'$'}IP6T"
+              echo "Could not prepare IPv4 firewall rules"
+              exit 24
+            fi
+            if ! prepare_stage "${'$'}IP6T"; then
+              cleanup_stage "${'$'}IPT"
+              cleanup_stage "${'$'}IP6T"
+              echo "Could not prepare IPv6 firewall rules"
+              exit 25
+            fi
+
+            if ! "${'$'}IPT" -t filter -I OUTPUT 1 -j "${'$'}STAGE"; then
+              cleanup_stage "${'$'}IPT"
+              cleanup_stage "${'$'}IP6T"
+              echo "Could not activate IPv4 rules"
+              exit 26
+            fi
+            if ! "${'$'}IP6T" -t filter -I OUTPUT 1 -j "${'$'}STAGE"; then
+              cleanup_all "${'$'}IPT"
+              cleanup_all "${'$'}IP6T"
+              echo "Could not activate IPv6 rules"
+              exit 27
+            fi
+
+            if ! promote_stage "${'$'}IPT"; then
+              cleanup_all "${'$'}IPT"
+              cleanup_all "${'$'}IP6T"
+              echo "Could not switch IPv4 rules into place"
+              exit 28
+            fi
+            if ! promote_stage "${'$'}IP6T"; then
+              cleanup_all "${'$'}IPT"
+              cleanup_all "${'$'}IP6T"
+              echo "Could not switch IPv6 rules into place"
+              exit 29
+            fi
+
+            echo "Rules applied. Wi-Fi global: ${'$'}WIFI_GLOBAL; mobile global: ${'$'}MOBILE_GLOBAL; Wi-Fi UIDs: ${'$'}WIFI_UIDS; mobile UIDs: ${'$'}MOBILE_UIDS"
+        """.trimIndent()
+    }
+
+    private fun runAsRoot(script: String): Result = try {
+        val process = ProcessBuilder("su", "-c", script)
+            .redirectErrorStream(true)
+            .start()
+
+        val output = CompletableFuture.supplyAsync {
+            process.inputStream.bufferedReader().use { it.readText() }.trim()
+        }
+
+        if (!process.waitFor(35, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            process.waitFor(2, TimeUnit.SECONDS)
+            return Result(false, "Root command timed out.")
+        }
+
+        val log = runCatching { output.get(3, TimeUnit.SECONDS) }.getOrDefault("")
+        val success = process.exitValue() == 0
+        val message = if (success) {
+            "Root command completed."
+        } else {
+            log.lineSequence().lastOrNull { it.isNotBlank() } ?: "Root command failed."
+        }
+        Result(success, message, log)
+    } catch (error: Exception) {
+        Result(false, error.message ?: "Could not start root shell.")
+    }
+}
+}WIFI_INTERFACES; do
                 [ "${'$'}IFACE_NAME" = "${'$'}EXPECTED" ] && return 0
               done
               return 1
