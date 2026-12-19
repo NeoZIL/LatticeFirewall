@@ -38,6 +38,8 @@ import dev.lattice.firewall.data.*
 import dev.lattice.firewall.firewall.RootFirewall
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
@@ -55,6 +57,9 @@ fun FirewallRoot() {
     var state by remember { mutableStateOf(repository.load()) }
     var page by remember { mutableStateOf(Page.APPS) }
     var apps by remember { mutableStateOf(emptyList<AppDescriptor>()) }
+    var allApps by remember { mutableStateOf(emptyList<AppDescriptor>()) }
+    val persistMutex = remember { Mutex() }
+    var mutationVersion by remember { mutableLongStateOf(0L) }
     var appSearch by remember { mutableStateOf("") }
     var recommended by remember { mutableStateOf(emptyList<AppRecommendation>()) }
     var counters by remember { mutableStateOf(emptyMap<Int, Long>()) }
@@ -63,21 +68,26 @@ fun FirewallRoot() {
     var isUpdating by remember { mutableStateOf(false) }
 
     fun persist(next: FirewallState) {
-        val previous = state
         state = next
-        repository.save(next)
+        val version = ++mutationVersion
         scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                when {
-                    next.firewallEnabled -> RootFirewall.apply(context, next)
-                    previous.firewallEnabled -> RootFirewall.disable()
-                    else -> null
+            persistMutex.withLock {
+                val previous = repository.load()
+                val result = withContext(Dispatchers.IO) {
+                    when {
+                        next.firewallEnabled -> RootFirewall.apply(context, next)
+                        previous.firewallEnabled -> RootFirewall.disable()
+                        else -> null
+                    }
                 }
-            }
-            if (result != null && !result.success) {
-                state = previous
-                repository.save(previous)
-                snackbars.showSnackbar(result.message)
+
+                if (result == null || result.success) {
+                    repository.save(next)
+                } else if (version == mutationVersion) {
+                    state = previous
+                    repository.save(previous)
+                    snackbars.showSnackbar(result.message)
+                }
             }
         }
     }
@@ -88,8 +98,9 @@ fun FirewallRoot() {
     }
 
     LaunchedEffect(state.showSystemApps) {
-        val loaded = withContext(Dispatchers.IO) { AppCatalog.load(context, state.showSystemApps) }
-        apps = loaded
+        val loaded = withContext(Dispatchers.IO) { AppCatalog.load(context, includeSystem = true) }
+        allApps = loaded
+        apps = if (state.showSystemApps) loaded else loaded.filterNot { it.isSystem }
     }
 
     LaunchedEffect(page) {
@@ -150,7 +161,7 @@ fun FirewallRoot() {
             AnimatedContent(targetState = page, label = "page-transition") { target ->
                 when (target) {
                     Page.APPS -> AppsPage(
-                        apps = apps,
+                        apps = allApps,
                         state = state,
                         search = appSearch,
                         onSearch = { appSearch = it },
@@ -478,7 +489,7 @@ private fun RecommendedPage(
                         Text("Blocked packets observed: " + (counters[app.uid] ?: 0L), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                             TextButton(onClick = { onAllowWifi(rec.packageName) }) { Icon(Icons.Rounded.Wifi, contentDescription = null); Text("Allow") }
-                            TextButton(onClick = { onAllowMobile(rec.packageName) }) { Icon(Icons.Rounded.SignalCellularAlt, contentDescription = null); Text("Allow") }
+                            TextButton(onClick = { onAllowMobile(rec.packageName) }) { Icon(Icons.Rounded.SignalCellularAlt, contentDescription = null); Text("Allow mobile") }
                         }
                     }
                 }
