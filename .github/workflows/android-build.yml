@@ -1,6 +1,9 @@
 name: Build Lattice Firewall
 
 on:
+  push:
+    branches:
+      - ui-v1/design-foundation
   workflow_dispatch:
 permissions:
   contents: read
