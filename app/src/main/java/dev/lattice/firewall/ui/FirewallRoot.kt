@@ -405,7 +405,13 @@ private fun SettingsPage(
         Spacer(Modifier.height(20.dp))
         Text("PROFILES", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(8.dp))
-        ElevatedCard(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+        ElevatedCard(
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.elevatedCardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer
+            ),
+            modifier = Modifier.fillMaxWidth()
+        ) {
             Column(Modifier.fillMaxWidth().padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -436,7 +442,7 @@ private fun SettingsPage(
                 Text("Profiles save Wi-Fi and mobile-data rules independently.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(12.dp))
         ElevatedCard(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -446,8 +452,15 @@ private fun SettingsPage(
                 Switch(checked = state.showSystemApps, onCheckedChange = { onState(state.copy(showSystemApps = it)) })
             }
         }
-        Spacer(Modifier.height(10.dp))
-        ElevatedCard(onClick = onRecommended, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+        Spacer(Modifier.height(12.dp))
+        ElevatedCard(
+            onClick = onRecommended,
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.elevatedCardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer
+            ),
+            modifier = Modifier.fillMaxWidth()
+        ) {
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(12.dp))
@@ -457,8 +470,28 @@ private fun SettingsPage(
                 }
             }
         }
-        Spacer(Modifier.height(10.dp))
-        TextButton(onClick = onRootInfo) { Icon(Icons.Rounded.Shield, contentDescription = null); Spacer(Modifier.width(8.dp)); Text("Root status") }
+        Spacer(Modifier.height(12.dp))
+        ElevatedCard(
+            onClick = onRootInfo,
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.elevatedCardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer
+            ),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Rounded.Shield,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.width(12.dp))
+                Text("Root status", style = MaterialTheme.typography.titleSmall)
+            }
+        }
     }
 
     if (showProfileDialog) {
@@ -502,7 +535,7 @@ private fun GlobalBlockButton(
     Surface(
         onClick = onClick,
         modifier = modifier.height(142.dp).animateContentSize(),
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(24.dp),
         color = background,
         contentColor = foreground
     ) {
