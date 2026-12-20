@@ -48,6 +48,7 @@ import dev.lattice.firewall.data.*
 import dev.lattice.firewall.firewall.RootFirewall
 import dev.lattice.firewall.tile.FirewallTileService
 import dev.lattice.firewall.ui.components.FirewallAppRow
+import dev.lattice.firewall.ui.theme.FirewallDesignTokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -369,7 +370,7 @@ private fun AppsPage(
         if (filtered.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("No apps found", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(FirewallDesignTokens.appRowSpacing), contentPadding = PaddingValues(bottom = 16.dp)) {
                 items(filtered, key = { it.packageName }) { app ->
                     val wifiAllowed = app.uid !in blockedWifiUids
                     val mobileAllowed = app.uid !in blockedMobileUids
