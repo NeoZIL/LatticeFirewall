@@ -14,7 +14,7 @@ internal object FirewallDesignTokens {
     val appRowCornerRadius = 22.dp
     val appRowHorizontalPadding = 8.dp
     val appRowVerticalPadding = 8.dp
-    val appRowSpacing = 4.dp
+    val appRowSpacing = 8.dp
 
     val appIconSize = 48.dp
     val appIconCornerRadius = 16.dp
