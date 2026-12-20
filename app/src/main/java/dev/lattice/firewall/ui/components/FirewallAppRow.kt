@@ -27,7 +27,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.material3.Text
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import dev.lattice.firewall.data.AppDescriptor
@@ -123,12 +126,14 @@ internal fun FirewallAppRow(
         NetworkAccessControl(
             allowed = wifiAllowed,
             enabled = app.controlWarning == null,
-            contentDescription = if (wifiAllowed) "Wi-Fi allowed" else "Wi-Fi blocked",
+            contentDescription = "Wi-Fi",
+            stateDescription = if (wifiAllowed) "Allowed" else "Blocked",
             onClick = onWifi,
-            icon = {
+            icon = { allowed ->
                 Icon(
-                    imageVector = if (wifiAllowed) Icons.Rounded.Wifi else Icons.Rounded.WifiOff,
-                    contentDescription = null
+                    imageVector = if (allowed) Icons.Rounded.Wifi else Icons.Rounded.WifiOff,
+                    contentDescription = null,
+                    modifier = Modifier.size(26.dp)
                 )
             }
         )
@@ -137,12 +142,14 @@ internal fun FirewallAppRow(
         NetworkAccessControl(
             allowed = mobileAllowed,
             enabled = app.controlWarning == null,
-            contentDescription = if (mobileAllowed) "Mobile data allowed" else "Mobile data blocked",
+            contentDescription = "Mobile data",
+            stateDescription = if (mobileAllowed) "Allowed" else "Blocked",
             onClick = onMobile,
-            icon = {
+            icon = { _ ->
                 Icon(
                     imageVector = Icons.Rounded.SignalCellularAlt,
-                    contentDescription = null
+                    contentDescription = null,
+                    modifier = Modifier.size(26.dp)
                 )
             }
         )
@@ -154,8 +161,9 @@ private fun NetworkAccessControl(
     allowed: Boolean,
     enabled: Boolean,
     contentDescription: String,
+    stateDescription: String,
     onClick: () -> Unit,
-    icon: @Composable () -> Unit
+    icon: @Composable (Boolean) -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val containerTarget = when {
@@ -188,7 +196,13 @@ private fun NetworkAccessControl(
     Surface(
         onClick = onClick,
         enabled = enabled,
-        modifier = Modifier.size(FirewallDesignTokens.networkControlSize),
+        modifier = Modifier
+            .size(FirewallDesignTokens.networkControlSize)
+            .semantics {
+                this.contentDescription = contentDescription
+                this.stateDescription = stateDescription
+                role = Role.Button
+            },
         shape = RoundedCornerShape(FirewallDesignTokens.networkControlCornerRadius),
         color = container,
         contentColor = content
@@ -200,9 +214,9 @@ private fun NetworkAccessControl(
             AnimatedContent(
                 targetState = allowed,
                 label = "network-access-icon"
-            ) {
+            ) { targetAllowed ->
                 Box(contentAlignment = Alignment.Center) {
-                    icon()
+                    icon(targetAllowed)
                 }
             }
         }
