@@ -550,22 +550,72 @@ private fun GlobalBlockButton(
         animationSpec = spring(dampingRatio = 0.78f),
         label = "global-block-background"
     )
-    val foreground = if (blocked) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer
+    val iconBackground by animateColorAsState(
+        if (blocked) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
+        animationSpec = spring(dampingRatio = 0.78f),
+        label = "global-block-icon-background"
+    )
+    val iconForeground = if (blocked) {
+        MaterialTheme.colorScheme.onErrorContainer
+    } else {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    }
+
     Surface(
         onClick = onClick,
-        modifier = modifier.height(142.dp).animateContentSize(),
+        modifier = modifier.heightIn(min = 88.dp).animateContentSize(),
         shape = shape,
-        color = background,
-        contentColor = foreground
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        contentColor = MaterialTheme.colorScheme.onSurface
     ) {
-        Column(Modifier.fillMaxSize().padding(15.dp), verticalArrangement = Arrangement.SpaceBetween) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(30.dp))
-            Column {
-                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                AnimatedContent(targetState = blocked, label = "global-block-status") { isBlocked ->
-                    Text(if (isBlocked) "BLOCKED" else "ALLOWED", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                shape = RoundedCornerShape(13.dp),
+                color = iconBackground,
+                modifier = Modifier.size(40.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        icon,
+                        contentDescription = null,
+                        tint = iconForeground,
+                        modifier = Modifier.size(23.dp)
+                    )
                 }
-                Text(subtitle, style = MaterialTheme.typography.labelSmall)
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp)
+            ) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                AnimatedContent(targetState = blocked, label = "global-block-status") { isBlocked ->
+                    Text(
+                        if (isBlocked) "BLOCKED" else "ALLOWED",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isBlocked) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        maxLines = 1
+                    )
+                }
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
