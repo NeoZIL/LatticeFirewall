@@ -48,6 +48,7 @@ import androidx.core.graphics.drawable.toBitmap
 import dev.lattice.firewall.data.*
 import dev.lattice.firewall.firewall.RootFirewall
 import dev.lattice.firewall.tile.FirewallTileService
+import dev.lattice.firewall.ui.components.FirewallAppRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -373,68 +374,11 @@ private fun AppsPage(
                 items(filtered, key = { it.packageName }) { app ->
                     val wifiAllowed = app.uid !in blockedWifiUids
                     val mobileAllowed = app.uid !in blockedMobileUids
-                    AppRow(app, wifiAllowed, mobileAllowed, onWifi = { onToggle(app, true) }, onMobile = { onToggle(app, false) })
+                    FirewallAppRow(app, wifiAllowed, mobileAllowed, onWifi = { onToggle(app, true) }, onMobile = { onToggle(app, false) })
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun AppRow(app: AppDescriptor, wifiAllowed: Boolean, mobileAllowed: Boolean, onWifi: () -> Unit, onMobile: () -> Unit) {
-    val context = LocalContext.current
-    val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(
-        initialValue = null,
-        key1 = app.packageName
-    ) {
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                context.packageManager.getApplicationIcon(app.packageName)
-                    .toBitmap(width = 96, height = 96)
-                    .asImageBitmap()
-            }.getOrNull()
-        }
-    }
-    val wifiTint by animateColorAsState(
-        targetValue = if (wifiAllowed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
-        label = "wifi-access-tint"
-    )
-    val mobileTint by animateColorAsState(
-        targetValue = if (mobileAllowed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
-        label = "mobile-access-tint"
-    )
-    Row(
-        Modifier.fillMaxWidth()
-            .animateContentSize(spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow))
-            .clip(RoundedCornerShape(20.dp))
-            .padding(horizontal = 8.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Surface(shape = RoundedCornerShape(13.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.size(42.dp)) {
-            val appIcon = bitmap
-            if (appIcon != null) Image(appIcon, contentDescription = null, modifier = Modifier.padding(6.dp))
-            else Box(contentAlignment = Alignment.Center) { Text(app.label.take(1).uppercase(), style = MaterialTheme.typography.titleMedium) }
-        }
-        Spacer(Modifier.width(11.dp))
-        Column(Modifier.weight(1f)) {
-            Text(app.label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (app.controlWarning != null) {
-                Text(app.controlWarning, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        IconButton(onClick = onWifi, enabled = app.controlWarning == null) {
-            AnimatedContent(targetState = wifiAllowed, label = "wifi-access-icon") { allowed ->
-                Icon(if (allowed) Icons.Rounded.Wifi else Icons.Rounded.WifiOff, contentDescription = if (allowed) "Wi-Fi allowed" else "Wi-Fi blocked", tint = wifiTint)
-            }
-        }
-        IconButton(onClick = onMobile, enabled = app.controlWarning == null) {
-            AnimatedContent(targetState = mobileAllowed, label = "mobile-access-icon") { allowed ->
-                Icon(Icons.Rounded.SignalCellularAlt, contentDescription = if (allowed) "Mobile data allowed" else "Mobile data blocked", tint = mobileTint)
-            }
-        }
-    }
+     }
 }
 
 @Composable
