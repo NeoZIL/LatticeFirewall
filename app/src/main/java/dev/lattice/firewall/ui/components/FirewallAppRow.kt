@@ -24,7 +24,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,7 +64,7 @@ internal fun FirewallAppRow(
         }
     }
 
-    Row(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
             .animateContentSize(
@@ -73,14 +72,19 @@ internal fun FirewallAppRow(
                     dampingRatio = 0.78f,
                     stiffness = Spring.StiffnessMediumLow
                 )
-            )
-            .clip(RoundedCornerShape(FirewallDesignTokens.appRowCornerRadius))
-            .padding(
-                horizontal = FirewallDesignTokens.appRowHorizontalPadding,
-                vertical = FirewallDesignTokens.appRowVerticalPadding
             ),
-        verticalAlignment = Alignment.CenterVertically
+        shape = RoundedCornerShape(FirewallDesignTokens.appRowCornerRadius),
+        color = MaterialTheme.colorScheme.surfaceContainer
     ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    horizontal = FirewallDesignTokens.appRowHorizontalPadding,
+                    vertical = FirewallDesignTokens.appRowVerticalPadding
+                ),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
         Surface(
             shape = RoundedCornerShape(FirewallDesignTokens.appIconCornerRadius),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -154,6 +158,7 @@ internal fun FirewallAppRow(
                 )
             }
         )
+        }
     }
 }
 
