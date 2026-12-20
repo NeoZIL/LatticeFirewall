@@ -40,7 +40,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -318,6 +317,14 @@ private fun AppsPage(
         p.blockedMobilePackages.mapNotNull(uidByPackage::get).toSet()
     }
     val filtered = apps.filter { it.label.contains(search, true) || it.packageName.contains(search, true) }
+    val context = LocalContext.current
+    // Compose painterResource only supports vectors and raster assets. The adaptive foreground
+    // is an Android ScaleDrawable, so render it through Android and cache the bitmap once.
+    val launcherIcon = remember(context) {
+        context.getDrawable(dev.lattice.firewall.R.drawable.lattice_launcher_foreground)
+            ?.toBitmap(width = 128, height = 128)
+            ?.asImageBitmap()
+    }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -325,11 +332,19 @@ private fun AppsPage(
                 Text("Lattice", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
                 Text("Per-app network access", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Image(
-                painter = painterResource(id = dev.lattice.firewall.R.drawable.lattice_launcher_foreground),
-                contentDescription = "Lattice Firewall",
-                modifier = Modifier.size(42.dp).clip(RoundedCornerShape(12.dp))
-            )
+            if (launcherIcon != null) {
+                Image(
+                    bitmap = launcherIcon,
+                    contentDescription = "Lattice Firewall",
+                    modifier = Modifier.size(42.dp).clip(RoundedCornerShape(12.dp))
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.Shield,
+                    contentDescription = "Lattice Firewall",
+                    modifier = Modifier.size(42.dp).clip(RoundedCornerShape(12.dp))
+                )
+            }
         }
         Spacer(Modifier.height(14.dp))
         ElevatedCard(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
