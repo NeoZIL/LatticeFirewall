@@ -378,10 +378,19 @@ private fun SettingsPage(
         Spacer(Modifier.height(16.dp))
         Text("NETWORK ACCESS", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             GlobalBlockButton(
-                modifier = Modifier.weight(1f), title = "Wi-Fi", subtitle = "Block all apps",
-                icon = Icons.Rounded.Wifi, blocked = p.blockAllWifi
+                modifier = Modifier.weight(1f),
+                title = "Wi-Fi",
+                subtitle = "Block all apps",
+                icon = Icons.Rounded.Wifi,
+                blocked = p.blockAllWifi,
+                shape = RoundedCornerShape(
+                    topStart = 24.dp,
+                    topEnd = 8.dp,
+                    bottomEnd = 8.dp,
+                    bottomStart = 24.dp
+                )
             ) {
                 val enablingGlobalBlock = !p.blockAllWifi
                 onState(state.copy(
@@ -390,8 +399,17 @@ private fun SettingsPage(
                 ))
             }
             GlobalBlockButton(
-                modifier = Modifier.weight(1f), title = "Mobile data", subtitle = "Block all apps",
-                icon = Icons.Rounded.SignalCellularAlt, blocked = p.blockAllMobile
+                modifier = Modifier.weight(1f),
+                title = "Mobile data",
+                subtitle = "Block all apps",
+                icon = Icons.Rounded.SignalCellularAlt,
+                blocked = p.blockAllMobile,
+                shape = RoundedCornerShape(
+                    topStart = 8.dp,
+                    topEnd = 24.dp,
+                    bottomEnd = 24.dp,
+                    bottomStart = 8.dp
+                )
             ) {
                 val enablingGlobalBlock = !p.blockAllMobile
                 onState(state.copy(
@@ -524,6 +542,7 @@ private fun GlobalBlockButton(
     subtitle: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     blocked: Boolean,
+    shape: androidx.compose.ui.graphics.Shape,
     onClick: () -> Unit
 ) {
     val background by animateColorAsState(
@@ -535,7 +554,7 @@ private fun GlobalBlockButton(
     Surface(
         onClick = onClick,
         modifier = modifier.height(142.dp).animateContentSize(),
-        shape = RoundedCornerShape(24.dp),
+        shape = shape,
         color = background,
         contentColor = foreground
     ) {
